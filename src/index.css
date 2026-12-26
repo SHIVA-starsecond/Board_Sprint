@@ -1,0 +1,303 @@
+@import "tailwindcss";
+
+:root {
+  --font-display: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --font-body: 'Inter', 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+
+  /* Default: Midnight Ink (Clean, grounded dark slate — zero neon blobs) */
+  --bg: #0f1012;
+  --bg-glow: none;
+  --surface: #17181c;
+  --surface-2: #202227;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #f4f4f5;
+  --text-muted: #989ba4;
+  --primary: #7c6cf6;
+  --primary-lip: #5a4ad1;
+  --primary-soft: rgba(124, 108, 246, 0.12);
+  --accent: #e1729d;
+  --mint: #22c55e;
+  --amber: #f59e0b;
+  --sky: #38bdf8;
+  --rose: #f43f5e;
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+/* Pastel Calm (Warm editorial paper — Light) */
+[data-theme='pastel-calm'] {
+  --bg: #f6f4ef;
+  --bg-glow: none;
+  --surface: #ffffff;
+  --surface-2: #efece4;
+  --border: rgba(24, 24, 27, 0.08);
+  --border-strong: rgba(24, 24, 27, 0.14);
+  --text: #18181b;
+  --text-muted: #64646c;
+  --primary: #5b4ee6;
+  --primary-lip: #4338ca;
+  --primary-soft: rgba(91, 78, 230, 0.09);
+  --accent: #db2777;
+  --mint: #16a34a;
+  --amber: #d97706;
+  --sky: #0284c7;
+  --rose: #e11d48;
+  --card-shadow: 0 1px 3px rgba(24, 24, 27, 0.05), 0 1px 2px rgba(24, 24, 27, 0.03);
+}
+
+[data-theme='pastel-calm'][data-mode='dark'] {
+  --bg: #141416;
+  --surface: #1c1c20;
+  --surface-2: #25252b;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --primary: #8b7cff;
+  --primary-lip: #6555dc;
+  --primary-soft: rgba(139, 124, 255, 0.13);
+  --mint: #22c55e;
+  --amber: #f59e0b;
+  --sky: #38bdf8;
+  --rose: #fb7185;
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+/* Midnight Neon -> Refined Obsidian Slate */
+[data-theme='midnight-neon'][data-mode='light'] {
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #eceef2;
+  --border: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.15);
+  --text: #111827;
+  --text-muted: #64748b;
+  --primary: #4f46e5;
+  --primary-lip: #3730a3;
+  --primary-soft: rgba(79, 70, 229, 0.09);
+  --mint: #16a34a;
+  --amber: #d97706;
+  --sky: #0284c7;
+  --rose: #e11d48;
+  --card-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+/* Chai & Rain (Warm espresso & toasted amber) */
+[data-theme='chai-rain'] {
+  --bg: #181412;
+  --bg-glow: none;
+  --surface: #221c19;
+  --surface-2: #2d2521;
+  --border: rgba(245, 219, 188, 0.09);
+  --border-strong: rgba(245, 219, 188, 0.16);
+  --text: #f7efe6;
+  --text-muted: #b09d8d;
+  --primary: #d97706;
+  --primary-lip: #b45309;
+  --primary-soft: rgba(217, 119, 6, 0.14);
+  --accent: #e06d7d;
+  --mint: #22c55e;
+  --amber: #f59e0b;
+  --sky: #7dd3fc;
+  --rose: #fb7185;
+}
+
+[data-theme='chai-rain'][data-mode='light'] {
+  --bg: #f6efe7;
+  --surface: #fffdf9;
+  --surface-2: #eee4d7;
+  --border: rgba(120, 53, 15, 0.1);
+  --border-strong: rgba(120, 53, 15, 0.18);
+  --text: #271a12;
+  --text-muted: #725846;
+  --primary: #b45309;
+  --primary-lip: #92400e;
+  --primary-soft: rgba(180, 83, 9, 0.1);
+}
+
+/* Retro Arcade (Crisp slate & botanical mint) */
+[data-theme='retro-arcade'] {
+  --bg: #0f1419;
+  --bg-glow: none;
+  --surface: #161d24;
+  --surface-2: #1f2933;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --text: #f1f5f9;
+  --text-muted: #94a3b8;
+  --primary: #10b981;
+  --primary-lip: #047857;
+  --primary-soft: rgba(16, 185, 129, 0.13);
+  --accent: #f472b6;
+  --mint: #34d399;
+  --amber: #fbbf24;
+  --sky: #38bdf8;
+  --rose: #fb7185;
+}
+
+[data-theme='retro-arcade'][data-mode='light'] {
+  --bg: #f2f7f5;
+  --surface: #ffffff;
+  --surface-2: #e5f0ec;
+  --border: rgba(15, 37, 43, 0.09);
+  --text: #0f252b;
+  --text-muted: #4b6d75;
+}
+
+/* Sakura Study (Editorial blush linen) */
+[data-theme='sakura-study'] {
+  --bg: #faf5f6;
+  --bg-glow: none;
+  --surface: #ffffff;
+  --surface-2: #f4eaed;
+  --border: rgba(159, 18, 57, 0.09);
+  --border-strong: rgba(159, 18, 57, 0.16);
+  --text: #27131c;
+  --text-muted: #785463;
+  --primary: #be185d;
+  --primary-lip: #9d174d;
+  --primary-soft: rgba(190, 24, 93, 0.09);
+  --accent: #7c3aed;
+  --mint: #16a34a;
+  --amber: #d97706;
+  --sky: #0284c7;
+  --rose: #e11d48;
+}
+
+[data-theme='sakura-study'][data-mode='dark'] {
+  --bg: #171215;
+  --surface: #211a1e;
+  --surface-2: #2c2227;
+  --border: rgba(244, 180, 200, 0.1);
+  --border-strong: rgba(244, 180, 200, 0.16);
+  --text: #f9eef2;
+  --text-muted: #b898a5;
+}
+
+/* Royal Secretariat (Deep pine & burnished brass) */
+[data-theme='royal-secretariat'] {
+  --bg: #0f1715;
+  --bg-glow: none;
+  --surface: #16221f;
+  --surface-2: #1f2f2b;
+  --border: rgba(245, 219, 160, 0.1);
+  --border-strong: rgba(245, 219, 160, 0.18);
+  --text: #f5f3ec;
+  --text-muted: #9eb3ac;
+  --primary: #d97706;
+  --primary-lip: #b45309;
+  --primary-soft: rgba(217, 119, 6, 0.14);
+  --accent: #22c55e;
+  --mint: #34d399;
+  --amber: #f59e0b;
+  --sky: #67e8f9;
+  --rose: #fda4af;
+}
+
+[data-theme='royal-secretariat'][data-mode='light'] {
+  --bg: #f4f7f5;
+  --surface: #ffffff;
+  --surface-2: #e7eeea;
+  --border: rgba(6, 78, 59, 0.1);
+  --text: #0f2620;
+  --text-muted: #4b6961;
+  --primary: #0f766e;
+  --primary-lip: #115e59;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  -webkit-font-smoothing: antialiased;
+  min-height: 100dvh;
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  box-shadow: var(--card-shadow);
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.surface-card-interactive:hover {
+  border-color: var(--border-strong);
+}
+
+.surface-soft {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+/* Crisp, tactile primary button (refined — not bulky neon candy) */
+.btn-arcade {
+  background: var(--primary);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 2px 0 var(--primary-lip), 0 1px 2px rgba(0, 0, 0, 0.12);
+  transition: transform 0.08s ease, filter 0.12s ease, box-shadow 0.08s ease;
+}
+
+.btn-arcade:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.btn-arcade:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 var(--primary-lip);
+}
+
+.btn-arcade:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.option-btn {
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.08);
+  transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.option-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.option-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.safe-pb {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-pt {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
