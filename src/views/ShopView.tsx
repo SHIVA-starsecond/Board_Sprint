@@ -110,81 +110,50 @@ export function ShopView({
         </p>
       </div>
 
-      {/* Cloud Account & Multi-Device Sync (only when cloud sync is enabled) */}
-      {import.meta.env.VITE_ENABLE_CLOUD_SYNC === 'true' ? (
+      {/* Signed-in Student Account & Log Out */}
       <div className="surface-card p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display font-bold text-sm flex items-center gap-1.5">
-            <Cloud className="w-4 h-4" style={{ color: cloudUser ? 'var(--mint)' : 'var(--primary)' }} />
-            Account & Cloud Sync
+            <Cloud className="w-4 h-4" style={{ color: 'var(--mint)' }} />
+            Your Account
           </h2>
-          {cloudUser && (
-            <span
-              className="text-[10px] font-semibold px-2 py-0.5 rounded-md"
-              style={{ background: 'rgba(34,197,94,0.12)', color: 'var(--mint)' }}
-            >
-              {syncing ? 'Syncing…' : 'Synced'}
-            </span>
-          )}
+          <span
+            className="text-[10px] font-semibold px-2 py-0.5 rounded-md"
+            style={{ background: 'rgba(34,197,94,0.12)', color: 'var(--mint)' }}
+          >
+            Cloud Synced
+          </span>
         </div>
-
-        {cloudUser ? (
-          <div className="space-y-2.5">
-            <div className="surface-soft rounded-xl px-3 py-2.5 text-xs">
-              <div className="font-semibold">{cloudUser.name}</div>
-              <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                {cloudUser.email}
-              </div>
+        {cloudUser && (
+          <div className="surface-soft rounded-xl px-3 py-2.5 text-xs">
+            <div className="font-semibold">{cloudUser.name}</div>
+            <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+              {cloudUser.email}
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={syncing}
-                onClick={onSyncNow}
-                className="py-2 rounded-xl surface-soft border text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition"
-                style={{ borderColor: 'var(--border)' }}
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                Sync Now
-              </button>
-              <button
-                type="button"
-                onClick={onSignOut}
-                className="py-2 rounded-xl surface-soft border text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition"
-                style={{ borderColor: 'var(--border)', color: 'var(--rose)' }}
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Sign Out
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              Create a free account or sign in to keep the same streak, Coins, heatmap, and Reward Jar across your phone and laptop.
-            </p>
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="w-full py-2.5 rounded-xl btn-arcade text-xs font-semibold flex items-center justify-center gap-1.5"
-            >
-              <Cloud className="w-4 h-4" />
-              Sign In / Create Account
-            </button>
           </div>
         )}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={onSyncNow}
+            className="py-2.5 rounded-xl surface-soft border text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition"
+            style={{ borderColor: 'var(--border)' }}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            Refresh Data
+          </button>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="py-2.5 rounded-xl surface-soft border text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition"
+            style={{ borderColor: 'rgba(244,63,94,0.35)', color: 'var(--rose)' }}
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Log Out
+          </button>
+        </div>
       </div>
-      ) : (
-      <div className="surface-card p-4 space-y-1.5">
-        <h2 className="font-display font-bold text-sm flex items-center gap-1.5">
-          <Cloud className="w-4 h-4" style={{ color: 'var(--mint)' }} />
-          Saved Offline on This Device
-        </h2>
-        <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-          All your streaks, Coins, mistakes, Reward Jar, and Book Roadmaps save automatically right inside this device — works completely offline with zero login needed!
-        </p>
-      </div>
-      )}
 
       {/* Power-up Refills */}
       <div className="surface-card p-4 space-y-3">

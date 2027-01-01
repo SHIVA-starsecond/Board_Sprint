@@ -1,21 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { GraduationCap } from 'lucide-react';
-import { api, IS_BROWSER_STORAGE } from './lib/api';
-import {
-  authClient,
-  fetchCloudProgress,
-  pushCloudProgress,
-  type CloudUser,
-} from './lib/authClient';
-import {
-  getRawPersistedState,
-  replaceRawPersistedState,
-  setOnStateSave,
-} from './lib/localStore';
-import { AuthModal } from './components/AuthModal';
-import { ClassSelector } from './components/ClassSelector';
+import { api } from './lib/api';
+import { getSupabase, IS_SUPABASE_CONFIGURED } from './lib/supabase';
 import { setSoundEnabled, sfx } from './lib/sound';
+import { AuthScreen, type AuthMode } from './components/AuthScreen';
+import { ClassSelector } from './components/ClassSelector';
 import { TopBar } from './components/TopBar';
 import { BottomNav, DesktopSidebar, type TabId } from './components/BottomNav';
 import { Toast, type ToastMessage } from './components/Toast';
@@ -51,16 +41,27 @@ function readTabFromHash(): TabId {
   return VALID_TABS.includes(hash) ? hash : 'home';
 }
 
-interface HistoryState {
-  tab: TabId;
-  game: boolean;
+function readAuthModeFromPath(): AuthMode {
+  return window.location.pathname === '/register' ? 'register' : 'login';
+}
+
+function replacePath(path: string, hash = '') {
+  const target = `${path}${hash}`;
+  if (window.location.pathname + window.location.hash !== target) {
+    window.history.replaceState(window.history.state, '', target);
+  }
 }
 
 export default function App() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authUser, setAuthUser] = useState<{ id: string; email: string } | null>(null);
+  const [authMode, setAuthMode] = useState<AuthMode>(() => readAuthModeFromPath());
+
   const [data, setData] = useState<BootstrapData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>(() => readTabFromHash());
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const [activeGame, setActiveGame] = useState<{
     id: number;
@@ -73,14 +74,6 @@ export default function App() {
   const activeGameRef = useRef(activeGame);
   activeGameRef.current = activeGame;
 
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const cloudUserRef = useRef<CloudUser | null>(null);
-  cloudUserRef.current = cloudUser;
-  const syncTimerRef = useRef<number | null>(null);
-
   const showToast = useCallback((text: string, tone: 'good' | 'warm' | 'info' = 'info') => {
     const id = Date.now() + Math.random();
     setToast({ id, text, tone });
@@ -89,189 +82,170 @@ export default function App() {
     }, 2800);
   }, []);
 
-  const refresh = useCallback(async () => {
-    try {
-      const boot = await api.bootstrap();
-      setData(boot);
-      setError(null);
-      setSoundEnabled(boot.user.sound_enabled);
-      document.documentElement.setAttribute('data-theme', boot.user.active_theme);
-      document.documentElement.setAttribute('data-mode', boot.user.color_mode);
-    } catch (err) {
-      setError((err as Error).message);
+  const loadUserBootstrap = useCallback(async () => {
+    const boot = await api.bootstrap();
+    setData(boot);
+    setError(null);
+    setSoundEnabled(boot.user.sound_enabled);
+    document.documentElement.setAttribute('data-theme', boot.user.active_theme);
+    document.documentElement.setAttribute('data-mode', boot.user.color_mode);
+    if (!boot.activeClass) {
+      replacePath('/select-class');
+    } else if (
+      window.location.pathname === '/login' ||
+      window.location.pathname === '/register' ||
+      window.location.pathname === '/select-class'
+    ) {
+      replacePath('/', `#${readTabFromHash()}`);
     }
+    return boot;
   }, []);
 
+  // Strict startup auth check (shows splash screen so /login never flashes for logged-in users!)
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    let mounted = true;
+    document.documentElement.setAttribute('data-theme', 'midnight-neon');
+    document.documentElement.setAttribute('data-mode', 'dark');
 
-  // Cloud auth sync is enabled only when explicitly opted in via VITE_ENABLE_CLOUD_SYNC=true
-  const CLOUD_SYNC_ENABLED = import.meta.env.VITE_ENABLE_CLOUD_SYNC === 'true';
-  useEffect(() => {
-    if (!IS_BROWSER_STORAGE || !CLOUD_SYNC_ENABLED) return;
+    if (!IS_SUPABASE_CONFIGURED) {
+      setAuthUser(null);
+      setData(null);
+      if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
+        replacePath('/login');
+      }
+      setAuthChecking(false);
+      return;
+    }
 
-    let cancelled = false;
+    const sb = getSupabase();
     (async () => {
       try {
-        const sess = await authClient.getSession();
-        const u = sess?.data?.user;
-        if (!u || cancelled) return;
-        const cu: CloudUser = { id: u.id, name: u.name, email: u.email };
-        setCloudUser(cu);
-
-        const cloud = await fetchCloudProgress();
-        if (cloud.state && !cancelled) {
-          replaceRawPersistedState(cloud.state as Parameters<typeof replaceRawPersistedState>[0]);
-          await refresh();
+        const { data: sessionData } = await sb.auth.getSession();
+        const user = sessionData.session?.user;
+        if (!mounted) return;
+        if (!user) {
+          setAuthUser(null);
+          setData(null);
+          if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
+            replacePath('/login');
+          }
+        } else {
+          setAuthUser({ id: user.id, email: user.email || '' });
+          await loadUserBootstrap();
         }
-      } catch {
-        // stay seamlessly in offline/guest mode if DB is unreachable
+      } catch (err) {
+        if (mounted) setError((err as Error).message);
+      } finally {
+        if (mounted) setAuthChecking(false);
       }
     })();
 
-    setOnStateSave((latestState) => {
-      if (!cloudUserRef.current) return;
-      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
-      syncTimerRef.current = window.setTimeout(async () => {
-        setSyncing(true);
+    const { data: listener } = sb.auth.onAuthStateChange(async (event, session) => {
+      if (!mounted) return;
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        setAuthUser(null);
+        setData(null);
+        setActiveGame(null);
+        setAuthMode('login');
+        replacePath('/login');
+      } else if (event === 'SIGNED_IN') {
+        setAuthUser({ id: session.user.id, email: session.user.email || '' });
         try {
-          await pushCloudProgress(latestState);
-        } catch {
-          // silently retry on next save / manual Sync Now
-        } finally {
-          setSyncing(false);
+          await loadUserBootstrap();
+        } catch (err) {
+          setError((err as Error).message);
         }
-      }, 450);
+      }
     });
 
     return () => {
-      cancelled = true;
-      setOnStateSave(null);
-      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+      mounted = false;
+      listener.subscription.unsubscribe();
     };
-  }, [refresh]);
+  }, [loadUserBootstrap]);
 
-  const handleAuthenticated = async (u: CloudUser, isNewAccount: boolean) => {
-    setCloudUser(u);
-    setSyncing(true);
+  const refresh = useCallback(async () => {
     try {
-      const cloud = await fetchCloudProgress();
-      if (cloud.state && !isNewAccount) {
-        replaceRawPersistedState(cloud.state as Parameters<typeof replaceRawPersistedState>[0]);
-        await refresh();
-        showToast(`Welcome back, ${u.name}! Cloud progress loaded.`, 'good');
+      await loadUserBootstrap();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }, [loadUserBootstrap]);
+
+  const handleAuthModeChange = (next: AuthMode) => {
+    setAuthMode(next);
+    if (next === 'register') replacePath('/register');
+    else if (next === 'login') replacePath('/login');
+  };
+
+  const handleAuthenticated = async (isNewSignup: boolean) => {
+    setAuthChecking(true);
+    try {
+      const sb = getSupabase();
+      const { data: sessionData } = await sb.auth.getSession();
+      const user = sessionData.session?.user;
+      if (!user) throw new Error('Session not found — please log in again.');
+      setAuthUser({ id: user.id, email: user.email || '' });
+      const boot = await loadUserBootstrap();
+      if (isNewSignup || !boot.activeClass) {
+        replacePath('/select-class');
+        showToast('Welcome! Pick your CBSE class to get started.', 'good');
       } else {
-        // First signup (or empty cloud record): migrate current device progress to cloud!
-        const currentLocal = getRawPersistedState();
-        currentLocal.user.name = u.name || currentLocal.user.name;
-        replaceRawPersistedState(currentLocal);
-        await pushCloudProgress(currentLocal);
-        await refresh();
-        showToast(
-          isNewAccount
-            ? 'Account created! Your progress is now backed up to the cloud.'
-            : `Signed in as ${u.name}! Progress synced.`,
-          'good'
-        );
+        replacePath('/', '#home');
+        setTab('home');
+        showToast(`Welcome back, ${boot.user.name}!`, 'good');
       }
+    } finally {
+      setAuthChecking(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      if (IS_SUPABASE_CONFIGURED) {
+        await getSupabase().auth.signOut();
+      }
+    } finally {
+      setAuthUser(null);
+      setData(null);
+      setActiveGame(null);
+      setTab('home');
+      setAuthMode('login');
+      replacePath('/login');
+      showToast('Logged out safely. See you soon!', 'info');
+    }
+  };
+
+  const handleSwitchClass = async (nextClass: ClassLevel) => {
+    try {
+      sfx.powerup();
+      const updated = await api.setActiveClass(nextClass);
+      setData(updated);
+      setActiveGame(null);
+      setTab('home');
+      replacePath('/', '#home');
+      showToast(`Switched to CBSE Class ${nextClass}! Progress stays isolated.`, 'good');
     } catch (err) {
       showToast((err as Error).message, 'warm');
-    } finally {
-      setSyncing(false);
     }
   };
 
-  const handleSyncNow = async () => {
-    if (!cloudUser) {
-      setAuthModalOpen(true);
-      return;
-    }
-    setSyncing(true);
-    try {
-      await pushCloudProgress(getRawPersistedState());
-      showToast('Progress synced to cloud!', 'good');
-    } catch (err) {
-      showToast((err as Error).message, 'warm');
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    try {
-      await authClient.signOut();
-    } catch {
-      // clear client state cleanly anyway
-    }
-    setCloudUser(null);
-    showToast('Signed out. You can still keep playing as Guest.', 'info');
-  };
-
-  // Sync in-app tabs and GameModal with browser/phone Back button history
+  // Sync in-app tabs and GameModal with browser Back button
   useEffect(() => {
-    const initialTab = readTabFromHash();
-    const currentState = window.history.state as HistoryState | null;
-    if (!currentState || !VALID_TABS.includes(currentState.tab)) {
-      window.history.replaceState({ tab: initialTab, game: false } satisfies HistoryState, '', `#${initialTab}`);
-    }
-
-    const onPopState = (event: PopStateEvent) => {
-      const state = event.state as HistoryState | null;
-      const targetTab = state?.tab && VALID_TABS.includes(state.tab) ? state.tab : readTabFromHash();
-
-      if (activeGameRef.current && !state?.game) {
+    const onPopState = () => {
+      if (!authUser) {
+        setAuthMode(readAuthModeFromPath());
+        return;
+      }
+      if (activeGameRef.current) {
         setActiveGame(null);
         refresh();
       }
-      setTab(targetTab);
+      setTab(readTabFromHash());
     };
-
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [refresh]);
-
-  const navigateToTab = useCallback(
-    (nextTab: TabId) => {
-      if (nextTab === tab && !activeGameRef.current) return;
-      setTab(nextTab);
-      window.history.pushState({ tab: nextTab, game: false } satisfies HistoryState, '', `#${nextTab}`);
-    },
-    [tab]
-  );
-
-  const openGameWithHistory = useCallback(
-    (
-      nextGame: {
-        id: number;
-        mode: GameMode;
-        questions: Question[];
-        subjects: Subject[];
-        opts?: { mathsTrack?: MathsTrack; questionType?: QuestionTypeFilter };
-      },
-      replace = false
-    ) => {
-      setActiveGame(nextGame);
-      const state: HistoryState = { tab, game: true };
-      const url = `#game/${nextGame.mode}`;
-      if (replace) {
-        window.history.replaceState(state, '', url);
-      } else {
-        window.history.pushState(state, '', url);
-      }
-    },
-    [tab]
-  );
-
-  const closeGameWithHistory = useCallback(() => {
-    const currentState = window.history.state as HistoryState | null;
-    if (currentState?.game) {
-      window.history.back();
-    } else {
-      setActiveGame(null);
-      refresh();
-    }
-  }, [refresh]);
+  }, [authUser, refresh]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -281,6 +255,35 @@ export default function App() {
     window.addEventListener('beforeinstallprompt', handler);
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
+
+  const navigateToTab = useCallback(
+    (nextTab: TabId) => {
+      setTab(nextTab);
+      window.history.pushState({ tab: nextTab, game: false }, '', `/#${nextTab}`);
+    },
+    []
+  );
+
+  const openGame = (
+    nextGame: {
+      id: number;
+      mode: GameMode;
+      questions: Question[];
+      subjects: Subject[];
+      opts?: { mathsTrack?: MathsTrack; questionType?: QuestionTypeFilter };
+    },
+    replace = false
+  ) => {
+    setActiveGame(nextGame);
+    if (replace) window.history.replaceState({ tab, game: true }, '', `/#game/${nextGame.mode}`);
+    else window.history.pushState({ tab, game: true }, '', `/#game/${nextGame.mode}`);
+  };
+
+  const closeGame = () => {
+    setActiveGame(null);
+    window.history.replaceState({ tab, game: false }, '', `/#${tab}`);
+    refresh();
+  };
 
   const handleInstallPwa = async () => {
     if (!deferredPrompt) return;
@@ -316,16 +319,12 @@ export default function App() {
     sfx.tap();
     setData({ ...data, user: { ...data.user, negative_marking: next } });
     await api.updateUser({ negative_marking: next });
-    showToast(
-      next ? 'Challenge Mode ON (+1 / -0.25) 🎯' : 'Board Mode ON — +1 mark, zero negative! ✨',
-      'info'
-    );
+    showToast(next ? 'Challenge Mode ON (+1 / -0.25) 🎯' : 'Board Mode ON — +1 mark, zero negative! ✨', 'info');
   };
 
   const handleToggleLanguage = async (lang: Language) => {
     if (!data) return;
     setData({ ...data, user: { ...data.user, language: lang } });
-    await api.updateUser({ language: lang });
   };
 
   const handleQuestionsPerRoundChange = async (nextCount: number) => {
@@ -334,19 +333,6 @@ export default function App() {
     sfx.tap();
     setData({ ...data, user: { ...data.user, questions_per_round: clamped } });
     await api.updateUser({ questions_per_round: clamped });
-  };
-
-  const handleSwitchClass = async (nextClass: ClassLevel) => {
-    try {
-      sfx.powerup();
-      const updated = await api.setActiveClass(nextClass);
-      setData(updated);
-      setActiveGame(null);
-      navigateToTab('home');
-      showToast(`Switched to CBSE Class ${nextClass}! Progress stays isolated.`, 'good');
-    } catch (err) {
-      showToast((err as Error).message, 'warm');
-    }
   };
 
   const handleMathsTrackChange = async (track: MathsTrack) => {
@@ -381,17 +367,14 @@ export default function App() {
         return;
       }
       sfx.tap();
-      openGameWithHistory(
-        { id: Date.now(), mode, questions: res.questions, subjects, opts },
-        replaceHistory
-      );
+      openGame({ id: Date.now(), mode, questions: res.questions, subjects, opts }, replaceHistory);
     } catch (err) {
       showToast((err as Error).message, 'warm');
     }
   };
 
   const handleStartCustomSession = (mode: GameMode, questions: Question[]) => {
-    openGameWithHistory({ id: Date.now(), mode, questions, subjects: [] });
+    openGame({ id: Date.now(), mode, questions, subjects: [] });
   };
 
   const handleSessionComplete = (result: SessionCompleteResult) => {
@@ -414,18 +397,61 @@ export default function App() {
     setData((prev) => (prev ? { ...prev, user: { ...prev.user, powerups: next } } : prev));
   };
 
-  if (error) {
+  // Smooth Splash Screen while checking auth session (no flash of /login!)
+  if (authChecking) {
+    return (
+      <div
+        className="min-h-dvh flex flex-col items-center justify-center gap-3"
+        style={{ background: 'var(--bg)', backgroundImage: 'var(--bg-glow)' }}
+      >
+        <motion.div
+          animate={{ scale: [1, 1.1, 1] }}
+          transition={{ repeat: Infinity, duration: 1.2 }}
+          className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg"
+          style={{ background: 'linear-gradient(135deg, var(--primary), var(--sky))' }}
+        >
+          <GraduationCap className="w-8 h-8 text-white" />
+        </motion.div>
+        <div className="font-display font-bold text-lg">BoardSprint CBSE</div>
+        <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          Checking your account...
+        </div>
+      </div>
+    );
+  }
+
+  // PAGE 1 — Strict Auth Gate (/login & /register)
+  if (!authUser) {
+    return (
+      <>
+        <AuthScreen
+          mode={authMode}
+          onModeChange={handleAuthModeChange}
+          onAuthenticated={handleAuthenticated}
+        />
+        <Toast toast={toast} />
+      </>
+    );
+  }
+
+  // Error fallback while loading profile
+  if (error && !data) {
     return (
       <div className="min-h-dvh flex items-center justify-center p-6 text-center">
         <div className="surface-card p-6 max-w-sm space-y-3">
           <div className="text-4xl">🎓</div>
-          <h1 className="font-display text-xl font-bold">Connecting to BoardSprint CBSE...</h1>
+          <h1 className="font-display text-xl font-bold">Could not load profile</h1>
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            {error}. Make sure the API server is running (`npm start` or `npm run dev`).
+            {error}
           </p>
-          <button type="button" onClick={refresh} className="w-full py-2.5 rounded-xl btn-arcade text-xs font-bold">
-            Retry
-          </button>
+          <div className="flex gap-2">
+            <button type="button" onClick={refresh} className="flex-1 py-2.5 rounded-xl btn-arcade text-xs font-bold">
+              Retry
+            </button>
+            <button type="button" onClick={handleLogout} className="flex-1 py-2.5 rounded-xl surface-soft border text-xs font-bold" style={{ borderColor: 'var(--border)' }}>
+              Log Out
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -435,26 +461,29 @@ export default function App() {
     return (
       <div className="min-h-dvh flex flex-col items-center justify-center gap-3">
         <motion.div
-          animate={{ scale: [1, 1.12, 1] }}
+          animate={{ scale: [1, 1.1, 1] }}
           transition={{ repeat: Infinity, duration: 1.2 }}
           className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg"
-          style={{ background: 'linear-gradient(135deg, var(--primary), var(--accent))' }}
+          style={{ background: 'linear-gradient(135deg, var(--primary), var(--sky))' }}
         >
           <GraduationCap className="w-8 h-8 text-white" />
         </motion.div>
-        <div className="font-display font-bold text-lg">BoardSprint CBSE</div>
-        <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          Loading your Class 10 & 12 board arena...
-        </div>
+        <div className="font-display font-bold text-lg">Loading your board arena...</div>
       </div>
     );
   }
 
-  // First-time onboarding: let the student choose Class 10 or Class 12
+  // PAGE 2 — Class Selection Onboarding (/select-class)
   if (!data.activeClass) {
-    return <ClassSelector onSelect={handleSwitchClass} />;
+    return (
+      <>
+        <ClassSelector onSelect={handleSwitchClass} />
+        <Toast toast={toast} />
+      </>
+    );
   }
 
+  // PAGE 3 — Main Authenticated App Dashboard
   const activeClass: ClassLevel = data.activeClass;
   const affordableRewards = data.rewards.filter((r) => data.user.coins >= r.coin_cost).length;
   const now = new Date();
@@ -475,8 +504,8 @@ export default function App() {
         pendingGoalsCount={pendingGoalsCount}
         rank={data.rank}
         userName={data.user.name}
-        cloudEmail={cloudUser?.email ?? null}
-        onOpenAuth={() => setAuthModalOpen(true)}
+        cloudEmail={authUser.email}
+        onOpenAuth={() => navigateToTab('shop')}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
@@ -495,7 +524,7 @@ export default function App() {
         <main className="flex-1 w-full max-w-md md:max-w-5xl lg:max-w-6xl mx-auto px-4 md:px-6 lg:px-8 pt-4 md:pt-6 pb-24 md:pb-10">
           <AnimatePresence mode="wait">
             <motion.div
-              key={tab}
+              key={`${activeClass}-${tab}`}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
@@ -539,11 +568,11 @@ export default function App() {
                   data={data}
                   activeClass={activeClass}
                   onSwitchClass={handleSwitchClass}
-                  cloudUser={cloudUser}
-                  syncing={syncing}
-                  onOpenAuth={() => setAuthModalOpen(true)}
-                  onSyncNow={handleSyncNow}
-                  onSignOut={handleSignOut}
+                  cloudUser={{ id: authUser.id, name: data.user.name, email: authUser.email }}
+                  syncing={false}
+                  onOpenAuth={() => {}}
+                  onSyncNow={refresh}
+                  onSignOut={handleLogout}
                   onRefresh={refresh}
                   onToast={showToast}
                 />
@@ -566,19 +595,13 @@ export default function App() {
 
       <Toast toast={toast} />
 
-      <AuthModal
-        open={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        onAuthenticated={handleAuthenticated}
-      />
-
       <AnimatePresence>
         {activeGame && (
           <GameModal
             key={activeGame.id}
             mode={activeGame.mode}
             questions={activeGame.questions}
-            initialLanguage={data.user.language}
+            initialLanguage="en"
             negativeMarking={data.user.negative_marking}
             powerups={data.user.powerups}
             onPowerupsChange={handlePowerupsChange}
@@ -589,7 +612,7 @@ export default function App() {
               const { mode, subjects, opts } = activeGame;
               window.setTimeout(() => startGame(mode, subjects, opts, true), 40);
             }}
-            onClose={closeGameWithHistory}
+            onClose={closeGame}
           />
         )}
       </AnimatePresence>

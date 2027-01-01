@@ -468,7 +468,7 @@ export function HomeView({
           </span>
         </div>
         <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--mint)' }}>
-          {IS_BROWSER_STORAGE ? 'Saved on Device' : 'SQLite Synced'}
+          {IS_BROWSER_STORAGE ? 'Saved on Device' : 'Cloud Synced'}
         </span>
       </div>
     </div>
