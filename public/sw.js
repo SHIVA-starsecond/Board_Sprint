@@ -1,5 +1,5 @@
-const CACHE_NAME = 'boardsprint10-v1';
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+const CACHE_NAME = 'boardsprint-cbse-v1';
+const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/data/manifest.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -34,7 +34,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML pages so users always get fresh deployments automatically
+  // Network-first for HTML pages so deployments refresh cleanly
   if (request.mode === 'navigate' || request.headers.get('accept')?.includes('text/html')) {
     event.respondWith(
       fetch(request)
@@ -50,7 +50,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for hashed static assets with background refresh
+  // Stale-while-revalidate for lazy JSON question banks + static assets
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)

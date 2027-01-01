@@ -1,12 +1,12 @@
 {
-  "name": "BoardSprint 10 — CBSE Class 10 Revision",
-  "short_name": "BoardSprint 10",
-  "description": "Bite-sized, gamified CBSE Class 10 Board Exam MCQ revision app for Maths (Standard & Basic), Science, and SST.",
+  "name": "BoardSprint CBSE — Class 10 & 12 Revision",
+  "short_name": "BoardSprint CBSE",
+  "description": "Unified bite-sized, gamified CBSE Board Exam MCQ revision PWA for Class 10 (Maths, Science, SST) and Class 12 (Maths, Physics, Chemistry, Biology).",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#0f0d1a",
-  "theme_color": "#0d9488",
+  "theme_color": "#4f46e5",
   "icons": [
     {
       "src": "/icon.svg",

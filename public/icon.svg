@@ -1,18 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg10" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="bgCbse" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#0d9488" />
-      <stop offset="50%" stop-color="#2563eb" />
+      <stop offset="50%" stop-color="#4f46e5" />
       <stop offset="100%" stop-color="#7c3aed" />
     </linearGradient>
-    <linearGradient id="gold10" x1="0%" y1="0%" x2="0%" y2="100%">
+    <linearGradient id="capGold" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#fef08a" />
       <stop offset="100%" stop-color="#f59e0b" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="120" fill="url(#bg10)" />
+  <rect width="512" height="512" rx="120" fill="url(#bgCbse)" />
   <circle cx="256" cy="256" r="180" fill="rgba(255,255,255,0.12)" />
-  <text x="256" y="305" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="210" fill="url(#gold10)" stroke="#ffffff" stroke-width="10" paint-order="stroke fill">10</text>
-  <circle cx="385" cy="128" r="24" fill="#34d399" />
-  <circle cx="128" cy="382" r="18" fill="#fde047" />
+  <polygon points="256,120 404,192 256,264 108,192" fill="url(#capGold)" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" />
+  <path d="M168,224 v74 c0,32 40,56 88,56 s88,-24 88,-56 v-74 l-88,42 z" fill="rgba(255,255,255,0.92)" />
+  <text x="256" y="422" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="78" fill="#ffffff" letter-spacing="4">CBSE</text>
+  <circle cx="390" cy="126" r="20" fill="#34d399" />
 </svg>

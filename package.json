@@ -1,9 +1,9 @@
 {
-  "name": "boardsprint-10",
+  "name": "boardsprint-cbse",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Mobile-first, gamified CBSE Class 10 Board Exam MCQ revision PWA for Maths, Science, and Social Science (SST).",
+  "description": "Unified mobile-first gamified CBSE Board Exam MCQ revision PWA for Class 10 and Class 12 (Direct, Assertion-Reason & Case-based PYQs).",
   "scripts": {
     "dev": "concurrently -k \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "node --watch server/index.js",
