@@ -6,6 +6,7 @@ import { getSupabase, IS_SUPABASE_CONFIGURED } from './lib/supabase';
 import { setSoundEnabled, sfx } from './lib/sound';
 import { AuthScreen, type AuthMode } from './components/AuthScreen';
 import { ClassSelector } from './components/ClassSelector';
+import { PrivacyPolicy } from './components/PrivacyPolicy';
 import { TopBar } from './components/TopBar';
 import { BottomNav, DesktopSidebar, type TabId } from './components/BottomNav';
 import { Toast, type ToastMessage } from './components/Toast';
@@ -53,6 +54,7 @@ function replacePath(path: string, hash = '') {
 }
 
 export default function App() {
+  const [showPrivacy, setShowPrivacy] = useState(() => window.location.pathname === '/privacy');
   const [authChecking, setAuthChecking] = useState(true);
   const [authUser, setAuthUser] = useState<{ id: string; email: string } | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode>(() => readAuthModeFromPath());
@@ -110,7 +112,7 @@ export default function App() {
     if (!IS_SUPABASE_CONFIGURED) {
       setAuthUser(null);
       setData(null);
-      if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
+      if (window.location.pathname !== '/login' && window.location.pathname !== '/register' && window.location.pathname !== '/privacy') {
         replacePath('/login');
       }
       setAuthChecking(false);
@@ -126,7 +128,7 @@ export default function App() {
         if (!user) {
           setAuthUser(null);
           setData(null);
-          if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
+          if (window.location.pathname !== '/login' && window.location.pathname !== '/register' && window.location.pathname !== '/privacy') {
             replacePath('/login');
           }
         } else {
@@ -147,7 +149,9 @@ export default function App() {
         setData(null);
         setActiveGame(null);
         setAuthMode('login');
-        replacePath('/login');
+        if (window.location.pathname !== '/privacy') {
+          replacePath('/login');
+        }
       } else if (event === 'SIGNED_IN') {
         setAuthUser({ id: session.user.id, email: session.user.email || '' });
         try {
@@ -396,6 +400,18 @@ export default function App() {
   const handlePowerupsChange = (next: Record<PowerupType, number>) => {
     setData((prev) => (prev ? { ...prev, user: { ...prev.user, powerups: next } } : prev));
   };
+
+  // Public Privacy Policy route (required for Google OAuth publishing — no login needed)
+  if (showPrivacy) {
+    return (
+      <PrivacyPolicy
+        onBack={() => {
+          setShowPrivacy(false);
+          replacePath(authUser ? '/' : '/login');
+        }}
+      />
+    );
+  }
 
   // Smooth Splash Screen while checking auth session (no flash of /login!)
   if (authChecking) {

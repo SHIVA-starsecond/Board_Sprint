@@ -1,4 +1,4 @@
-const CACHE_NAME = 'boardsprint-cbse-v2';
+const CACHE_NAME = 'boardsprint-cbse-v3';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/data/manifest.json'];
 
 self.addEventListener('install', (event) => {

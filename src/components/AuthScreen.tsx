@@ -345,7 +345,10 @@ export function AuthScreen({ mode, onModeChange, onAuthenticated }: AuthScreenPr
         </div>
 
         <p className="text-center text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          Private progress per student · Class 10 & 12 isolated · Zero ads
+          Private progress per student · Class 10 & 12 isolated ·{' '}
+          <a href="/privacy" className="underline hover:opacity-80" style={{ color: 'var(--primary)' }}>
+            Privacy Policy
+          </a>
         </p>
       </motion.div>
     </div>
