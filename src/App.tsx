@@ -14,6 +14,7 @@ import {
   setOnStateSave,
 } from './lib/localStore';
 import { AuthModal } from './components/AuthModal';
+import { ClassSelector } from './components/ClassSelector';
 import { setSoundEnabled, sfx } from './lib/sound';
 import { TopBar } from './components/TopBar';
 import { BottomNav, DesktopSidebar, type TabId } from './components/BottomNav';
@@ -27,6 +28,7 @@ import { RewardsView } from './views/RewardsView';
 import { ShopView } from './views/ShopView';
 import type {
   BootstrapData,
+  ClassLevel,
   GameMode,
   Language,
   MathsTrack,
@@ -285,7 +287,7 @@ export default function App() {
     await deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
     if (outcome === 'accepted') {
-      showToast('BoardSprint 10 added to your home screen! 🎉', 'good');
+      showToast('BoardSprint CBSE added to your home screen! 🎉', 'good');
       setDeferredPrompt(null);
     }
   };
@@ -332,6 +334,19 @@ export default function App() {
     sfx.tap();
     setData({ ...data, user: { ...data.user, questions_per_round: clamped } });
     await api.updateUser({ questions_per_round: clamped });
+  };
+
+  const handleSwitchClass = async (nextClass: ClassLevel) => {
+    try {
+      sfx.powerup();
+      const updated = await api.setActiveClass(nextClass);
+      setData(updated);
+      setActiveGame(null);
+      navigateToTab('home');
+      showToast(`Switched to CBSE Class ${nextClass}! Progress stays isolated.`, 'good');
+    } catch (err) {
+      showToast((err as Error).message, 'warm');
+    }
   };
 
   const handleMathsTrackChange = async (track: MathsTrack) => {
@@ -404,7 +419,7 @@ export default function App() {
       <div className="min-h-dvh flex items-center justify-center p-6 text-center">
         <div className="surface-card p-6 max-w-sm space-y-3">
           <div className="text-4xl">🎓</div>
-          <h1 className="font-display text-xl font-bold">Connecting to BoardSprint 10...</h1>
+          <h1 className="font-display text-xl font-bold">Connecting to BoardSprint CBSE...</h1>
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
             {error}. Make sure the API server is running (`npm start` or `npm run dev`).
           </p>
@@ -427,14 +442,20 @@ export default function App() {
         >
           <GraduationCap className="w-8 h-8 text-white" />
         </motion.div>
-        <div className="font-display font-bold text-lg">BoardSprint 10</div>
+        <div className="font-display font-bold text-lg">BoardSprint CBSE</div>
         <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          Loading your Class 10 CBSE arena...
+          Loading your Class 10 & 12 board arena...
         </div>
       </div>
     );
   }
 
+  // First-time onboarding: let the student choose Class 10 or Class 12
+  if (!data.activeClass) {
+    return <ClassSelector onSelect={handleSwitchClass} />;
+  }
+
+  const activeClass: ClassLevel = data.activeClass;
   const affordableRewards = data.rewards.filter((r) => data.user.coins >= r.coin_cost).length;
   const now = new Date();
   const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -444,6 +465,7 @@ export default function App() {
     <div className="min-h-dvh flex">
       <DesktopSidebar
         active={tab}
+        activeClass={activeClass}
         onChange={(nextTab) => {
           sfx.tap();
           navigateToTab(nextTab);
@@ -460,15 +482,14 @@ export default function App() {
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
           user={data.user}
-          cloudUser={cloudUser}
-          syncing={syncing}
+          activeClass={activeClass}
+          onSwitchClass={handleSwitchClass}
           onToggleSound={handleToggleSound}
           onToggleColorMode={handleToggleColorMode}
           onOpenShop={() => {
             sfx.tap();
             navigateToTab('shop');
           }}
-          onOpenAuth={() => setAuthModalOpen(true)}
         />
 
         <main className="flex-1 w-full max-w-md md:max-w-5xl lg:max-w-6xl mx-auto px-4 md:px-6 lg:px-8 pt-4 md:pt-6 pb-24 md:pb-10">
@@ -483,6 +504,7 @@ export default function App() {
               {tab === 'home' && (
                 <HomeView
                   data={data}
+                  activeClass={activeClass}
                   canInstallPwa={Boolean(deferredPrompt)}
                   onInstallPwa={handleInstallPwa}
                   onStartGame={startGame}
@@ -494,11 +516,12 @@ export default function App() {
                 />
               )}
               {tab === 'planner' && (
-                <PlannerView data={data} onRefresh={refresh} onToast={showToast} />
+                <PlannerView data={data} activeClass={activeClass} onRefresh={refresh} onToast={showToast} />
               )}
               {tab === 'topics' && (
                 <TopicsView
                   data={data}
+                  activeClass={activeClass}
                   onWeeklyTopicsChanged={refresh}
                   onStartCustomSession={handleStartCustomSession}
                   onQuestionsPerRoundChange={handleQuestionsPerRoundChange}
@@ -514,6 +537,8 @@ export default function App() {
               {tab === 'shop' && (
                 <ShopView
                   data={data}
+                  activeClass={activeClass}
+                  onSwitchClass={handleSwitchClass}
                   cloudUser={cloudUser}
                   syncing={syncing}
                   onOpenAuth={() => setAuthModalOpen(true)}

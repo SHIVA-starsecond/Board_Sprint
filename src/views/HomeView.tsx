@@ -12,13 +12,15 @@ import {
   Swords,
   Zap,
 } from 'lucide-react';
-import type { BootstrapData, GameMode, Language, MathsTrack, QuestionTypeFilter, Subject } from '../types';
+import type { BootstrapData, ClassLevel, GameMode, Language, MathsTrack, QuestionTypeFilter, Subject } from '../types';
+import { CLASS_META, CLASS_SUBJECTS } from '../lib/cbseConstants';
 import { IS_BROWSER_STORAGE } from '../lib/api';
 import { PwaBanner } from '../components/PwaBanner';
 import { StudyHeatmap } from '../components/StudyHeatmap';
 
 interface HomeViewProps {
   data: BootstrapData;
+  activeClass: ClassLevel;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
   onStartGame: (
@@ -33,7 +35,6 @@ interface HomeViewProps {
   onGoToTopics: () => void;
 }
 
-const SUBJECTS: ('All' | Subject)[] = ['All', 'Maths', 'Science', 'SST'];
 const ROUND_PRESETS = [5, 10, 15, 20, 30];
 const TRACK_OPTIONS: { id: MathsTrack; label: string }[] = [
   { id: 'all', label: 'All Levels' },
@@ -44,15 +45,16 @@ const FORMAT_OPTIONS: { id: QuestionTypeFilter; label: string }[] = [
   { id: 'all', label: 'All MCQs' },
   { id: 'mcq', label: 'Direct MCQ' },
   { id: 'ar', label: 'Assertion–Reason' },
+  { id: 'case', label: 'Case-Based' },
 ];
 
 export function HomeView({
   data,
+  activeClass,
   canInstallPwa,
   onInstallPwa,
   onStartGame,
   onToggleNegativeMarking,
-  onToggleLanguage,
   onQuestionsPerRoundChange,
   onMathsTrackChange,
   onGoToTopics,
@@ -60,11 +62,16 @@ export function HomeView({
   const [selectedSubject, setSelectedSubject] = useState<'All' | Subject>('All');
   const [questionType, setQuestionType] = useState<QuestionTypeFilter>('all');
   const { user, rank, mistakes, meta, weeklyTopics } = data;
+  const classMeta = CLASS_META[activeClass];
+  const validSubjects = CLASS_SUBJECTS[activeClass];
+  const SUBJECTS: ('All' | Subject)[] = ['All', ...validSubjects];
+  const safeSelected =
+    selectedSubject === 'All' || validSubjects.includes(selectedSubject) ? selectedSubject : 'All';
   const roundCount = user.questions_per_round || 10;
   const mathsTrack: MathsTrack = user.maths_track || 'all';
-  const playOpts = { mathsTrack, questionType };
+  const playOpts = { mathsTrack: activeClass === '10' ? mathsTrack : 'all', questionType };
 
-  const chosenSubjects: Subject[] = selectedSubject === 'All' ? [] : [selectedSubject];
+  const chosenSubjects: Subject[] = safeSelected === 'All' ? [] : [safeSelected];
   const currentWeekTopics = weeklyTopics
     .filter((w) => w.week_label === meta.currentWeek)
     .flatMap((w) => w.topics);
@@ -89,7 +96,7 @@ export function HomeView({
                 {user.name}, ready for today’s set?
               </h1>
               <p className="text-xs md:text-sm" style={{ color: 'var(--text-muted)' }}>
-                Verified CBSE Class 10 Board PYQs for Maths (Std & Basic), Science & SST.
+                {classMeta.tagline}
               </p>
             </div>
             <div
@@ -152,17 +159,15 @@ export function HomeView({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onToggleLanguage(user.language === 'en' ? 'hi' : 'en')}
-            className="surface-card px-3 md:px-4 py-2.5 md:py-3.5 flex items-center justify-between gap-2 active:scale-[0.98] transition"
+          <div
+            className="surface-card px-3 md:px-4 py-2.5 md:py-3.5 flex items-center justify-between gap-2"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <Languages className="w-4 h-4 md:w-5 md:h-5 shrink-0" style={{ color: 'var(--sky)' }} />
               <div className="text-left leading-tight truncate">
-                <div className="text-[11px] md:text-sm font-bold">Language</div>
+                <div className="text-[11px] md:text-sm font-bold">Medium</div>
                 <div className="text-[10px] md:text-xs" style={{ color: 'var(--text-muted)' }}>
-                  {user.language === 'en' ? 'English (tap to switch)' : 'हिन्दी (Bilingual)'}
+                  {classMeta.badge} · English
                 </div>
               </div>
             </div>
@@ -170,9 +175,9 @@ export function HomeView({
               className="px-2.5 py-1 rounded-full text-[10px] md:text-xs font-bold"
               style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
             >
-              {user.language === 'en' ? 'EN' : 'हि'}
+              EN
             </span>
-          </button>
+          </div>
 
           {/* Questions per Round Control */}
           <div className="col-span-2 lg:col-span-1 surface-card px-3 md:px-4 py-2.5 md:py-3 space-y-2">
@@ -246,7 +251,7 @@ export function HomeView({
         </div>
         <div className="flex gap-2 overflow-x-auto md:flex-wrap no-scrollbar pb-1">
           {SUBJECTS.map((subj) => {
-            const active = selectedSubject === subj;
+            const active = safeSelected === subj;
             return (
               <button
                 key={subj}
@@ -265,9 +270,9 @@ export function HomeView({
           })}
         </div>
 
-        {/* Maths Track + Question Format Filters */}
+        {/* Maths Std/Basic Filter (Class 10 only) + Question Format Filter */}
         <div className="flex flex-wrap gap-2 items-center pt-0.5">
-          {(selectedSubject === 'All' || selectedSubject === 'Maths') && (
+          {activeClass === '10' && (safeSelected === 'All' || safeSelected === 'Maths') && (
             <div className="flex items-center gap-1 p-1 rounded-full surface-soft">
               {TRACK_OPTIONS.map((t) => {
                 const active = mathsTrack === t.id;
@@ -288,7 +293,7 @@ export function HomeView({
               })}
             </div>
           )}
-          <div className="flex items-center gap-1 p-1 rounded-full surface-soft">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl sm:rounded-full surface-soft">
             {FORMAT_OPTIONS.map((f) => {
               const active = questionType === f.id;
               return (
@@ -459,7 +464,7 @@ export function HomeView({
         <div className="flex items-center gap-2">
           <Zap className="w-4 h-4" style={{ color: 'var(--primary)' }} />
           <span style={{ color: 'var(--text-muted)' }}>
-            <strong style={{ color: 'var(--text)' }}>{meta.totalQuestions} Verified CBSE PYQs</strong> aligned with current NCERT syllabus (Maths, Science & SST · Bilingual EN/HI)
+            <strong style={{ color: 'var(--text)' }}>{meta.totalQuestions.toLocaleString()} Verified Class {activeClass} PYQs</strong> across {classMeta.totalChapters} NCERT chapters ({classMeta.subjectLine} · Direct, A–R & Case-based)
           </span>
         </div>
         <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--mint)' }}>

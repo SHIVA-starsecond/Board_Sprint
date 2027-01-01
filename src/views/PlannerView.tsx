@@ -15,27 +15,18 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { CLASS_META, CLASS_SUBJECTS } from '../lib/cbseConstants';
 import { sfx } from '../lib/sound';
 import { StudyHeatmap } from '../components/StudyHeatmap';
 import { BookRoadmapSection } from '../components/BookRoadmapSection';
-import type { BootstrapData, DailyGoal, GoalSubject } from '../types';
+import type { BootstrapData, ClassLevel, DailyGoal, GoalSubject } from '../types';
 
 interface PlannerViewProps {
   data: BootstrapData;
+  activeClass: ClassLevel;
   onRefresh: () => Promise<void>;
   onToast: (text: string, tone?: 'good' | 'warm' | 'info') => void;
 }
-
-const GOAL_SUBJECTS: GoalSubject[] = ['General', 'Maths', 'Science', 'SST'];
-
-const QUICK_TEMPLATES: { title: string; subject: GoalSubject }[] = [
-  { title: 'Solve 15 Maths Board PYQs', subject: 'Maths' },
-  { title: 'Revise Trigonometry identities', subject: 'Maths' },
-  { title: 'Practice 10 Science A–R MCQs', subject: 'Science' },
-  { title: 'Revise Light & Electricity formulas', subject: 'Science' },
-  { title: 'Revise Nationalism in India dates', subject: 'SST' },
-  { title: 'Clear Mistake Revenge List', subject: 'General' },
-];
 
 function toDateKey(d: Date): string {
   const y = d.getFullYear();
@@ -59,7 +50,9 @@ function formatDateLabel(dateKey: string, todayKey: string): string {
   return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-export function PlannerView({ data, onRefresh, onToast }: PlannerViewProps) {
+export function PlannerView({ data, activeClass, onRefresh, onToast }: PlannerViewProps) {
+  const GOAL_SUBJECTS: GoalSubject[] = ['General', ...CLASS_SUBJECTS[activeClass]];
+  const QUICK_TEMPLATES = CLASS_META[activeClass].quickTemplates;
   const todayKey = useMemo(() => toDateKey(new Date()), []);
   const [plannerTab, setPlannerTab] = useState<'daily' | 'roadmap'>('daily');
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);

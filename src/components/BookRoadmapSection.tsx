@@ -26,15 +26,16 @@ import {
   uid,
 } from '../lib/roadmapScheduler';
 import { prepareIndexImages, type ColumnLayout } from '../lib/imagePreprocess';
-import type { BootstrapData, GoalSubject, RoadmapChapter, RoadmapTask, StudyRoadmap } from '../types';
+import { CLASS_SUBJECTS, SAMPLE_INDEXES as ALL_SAMPLE_INDEXES } from '../lib/cbseConstants';
+import type { BootstrapData, ClassLevel, GoalSubject, RoadmapChapter, RoadmapTask, StudyRoadmap } from '../types';
 
 interface BookRoadmapSectionProps {
   data: BootstrapData;
+  activeClass?: ClassLevel;
   onRefresh: () => Promise<void>;
   onToast: (text: string, tone?: 'good' | 'warm' | 'info') => void;
 }
 
-const SUBJECTS: GoalSubject[] = ['Maths', 'Science', 'SST', 'General'];
 const DAY_PRESETS = [
   { label: '15 days', days: 15 },
   { label: '1 month', days: 30 },
@@ -43,12 +44,6 @@ const DAY_PRESETS = [
   { label: '3 months', days: 90 },
 ];
 const HOUR_PRESETS = [0.5, 1, 1.5, 2, 3, 4];
-
-const SAMPLE_INDEXES: Partial<Record<GoalSubject, string>> = {
-  Maths: `Real Numbers 1-14\nPolynomials 15-28\nPair of Linear Equations 29-48\nQuadratic Equations 49-66\nArithmetic Progressions 67-86\nTriangles 87-112\nCoordinate Geometry 113-130\nIntroduction to Trigonometry 131-150\nSome Applications of Trigonometry 151-162\nCircles 163-176\nAreas Related to Circles 177-190\nSurface Areas and Volumes 191-210\nStatistics 211-232\nProbability 233-248`,
-  Science: `Chemical Reactions and Equations 1-16\nAcids, Bases and Salts 17-36\nMetals and Non-metals 37-58\nCarbon and its Compounds 59-80\nLife Processes 81-106\nControl and Coordination 107-124\nHow do Organisms Reproduce 125-142\nHeredity 143-156\nLight - Reflection and Refraction 157-184\nThe Human Eye and the Colourful World 185-202\nElectricity 203-224\nMagnetic Effects of Electric Current 225-242\nOur Environment 243-256`,
-  SST: `The Rise of Nationalism in Europe 1-28\nNationalism in India 29-54\nThe Making of a Global World (1.1-1.3) 55-64\nPrint Culture and the Modern World 65-86\nResources and Development 87-100\nForest and Wildlife Resources 101-112\nWater Resources 113-124\nAgriculture 125-142\nMinerals and Energy Resources 143-160\nManufacturing Industries 161-176\nPower Sharing 177-190\nFederalism 191-206\nGender, Religion and Caste 207-220\nPolitical Parties 221-238\nOutcomes of Democracy 239-250\nDevelopment 251-266\nSectors of the Indian Economy 267-286\nMoney and Credit 287-304\nGlobalisation and the Indian Economy 305-318`,
-};
 
 interface IndexPageItem {
   id: string;
@@ -70,7 +65,10 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-export function BookRoadmapSection({ data, onRefresh, onToast }: BookRoadmapSectionProps) {
+export function BookRoadmapSection({ data, activeClass, onRefresh, onToast }: BookRoadmapSectionProps) {
+  const cls: ClassLevel = activeClass || data.activeClass || '10';
+  const SUBJECTS: GoalSubject[] = [...CLASS_SUBJECTS[cls], 'General'];
+  const SAMPLE_INDEXES = ALL_SAMPLE_INDEXES[cls];
   const todayKey = useMemo(() => getTodayKey(), []);
   const roadmaps = data.roadmaps || [];
   const [selectedId, setSelectedId] = useState<string>(roadmaps[0]?.id || 'new');
@@ -355,6 +353,7 @@ export function BookRoadmapSection({ data, onRefresh, onToast }: BookRoadmapSect
     setCreating(true);
     try {
       const roadmap = buildRoadmapSchedule({
+        class_level: cls,
         subject,
         bookTitle: bookTitle.trim() || `${subject} ${totalDays}-Day Roadmap`,
         hoursPerDay,

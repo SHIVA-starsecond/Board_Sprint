@@ -1,37 +1,45 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Minus, Play, Plus, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { api } from '../lib/api';
-import { CBSE_CHAPTERS } from '../lib/cbseConstants';
+import { CLASS_SUBJECTS, getChaptersFor } from '../lib/cbseConstants';
 import { sfx } from '../lib/sound';
-import type { BootstrapData, GameMode, MathsTrack, Question, QuestionTypeFilter, Subject, WeeklyTopic } from '../types';
+import type { BootstrapData, ClassLevel, GameMode, Question, QuestionTypeFilter, Subject, WeeklyTopic } from '../types';
 
 interface TopicsViewProps {
   data: BootstrapData;
+  activeClass: ClassLevel;
   onWeeklyTopicsChanged: () => Promise<void>;
   onStartCustomSession: (mode: GameMode, questions: Question[]) => void;
   onQuestionsPerRoundChange: (count: number) => void;
   onToast: (text: string, tone?: 'good' | 'warm' | 'info') => void;
 }
 
-const SUBJECT_PRESETS: Record<Subject, string[]> = CBSE_CHAPTERS;
-const ALL_SUBJECTS: Subject[] = ['Maths', 'Science', 'SST'];
-
 export function TopicsView({
   data,
+  activeClass,
   onWeeklyTopicsChanged,
   onStartCustomSession,
   onQuestionsPerRoundChange,
   onToast,
 }: TopicsViewProps) {
-  const [subject, setSubject] = useState<Subject>('Maths');
+  const ALL_SUBJECTS: Subject[] = CLASS_SUBJECTS[activeClass];
+  const [subject, setSubject] = useState<Subject>(ALL_SUBJECTS[0]);
   const [input, setInput] = useState('');
   const [draftTopics, setDraftTopics] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [questionType, setQuestionType] = useState<QuestionTypeFilter>('all');
   const roundCount = data.user.questions_per_round || 10;
-  const mathsTrack: MathsTrack = data.user.maths_track || 'all';
+
+  useEffect(() => {
+    if (!ALL_SUBJECTS.includes(subject)) {
+      setSubject(ALL_SUBJECTS[0]);
+      setDraftTopics([]);
+    }
+  }, [activeClass, ALL_SUBJECTS, subject]);
+
+  const currentPresets = getChaptersFor(activeClass, subject);
 
   const addTopic = (topic: string) => {
     const clean = topic.trim();
@@ -77,16 +85,16 @@ export function TopicsView({
     try {
       const res = await api.generateQuestions({
         subject: subj,
-        topics: topics.length ? topics : SUBJECT_PRESETS[subj].slice(0, 3),
+        topics: topics.length ? topics : currentPresets.slice(0, 3),
         count: roundCount,
-        exam_tag: 'CBSE Class 10',
-        mathsTrack,
+        exam_tag: `CBSE Class ${activeClass}`,
+        mathsTrack: activeClass === '10' ? data.user.maths_track : 'all',
         questionType,
       });
       if (res.source === 'seed_fallback' && res.message) {
         onToast(res.message, 'info');
       } else {
-        onToast(`Picked ${res.questions.length} CBSE Class 10 PYQs!`, 'good');
+        onToast(`Picked ${res.questions.length} CBSE Class ${activeClass} PYQs!`, 'good');
       }
       onStartCustomSession('chill', res.questions);
     } catch (err) {
@@ -126,7 +134,7 @@ export function TopicsView({
       <div className="px-0.5">
         <h1 className="font-display text-2xl font-bold">Weekly Chapters</h1>
         <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-          Pick chapters studied in school this week — strictly current CBSE Class 10 syllabus (no deleted topics!).
+          Pick Class {activeClass} NCERT chapters studied this week — strictly rationalized CBSE syllabus (zero deleted topics!).
         </p>
       </div>
 
@@ -171,7 +179,7 @@ export function TopicsView({
                 addTopic(input);
               }
             }}
-            placeholder={`Add ${subject} topic (e.g. ${SUBJECT_PRESETS[subject][0]})`}
+            placeholder={`Add ${subject} topic (e.g. ${currentPresets[0] || 'Chapter 1'})`}
             className="flex-1 rounded-xl px-3.5 py-2.5 text-sm outline-none border surface-soft"
             style={{ borderColor: 'var(--border)', color: 'var(--text)' }}
           />
@@ -192,7 +200,7 @@ export function TopicsView({
             Quick tap to tag
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {SUBJECT_PRESETS[subject].map((preset) => {
+            {currentPresets.map((preset) => {
               const added = draftTopics.includes(preset);
               return (
                 <button
@@ -271,6 +279,7 @@ export function TopicsView({
               { id: 'all', label: 'All' },
               { id: 'mcq', label: 'MCQ' },
               { id: 'ar', label: 'A–R' },
+              { id: 'case', label: 'Case' },
             ] as { id: QuestionTypeFilter; label: string }[]).map((opt) => (
               <button
                 key={opt.id}
@@ -312,7 +321,7 @@ export function TopicsView({
         </div>
 
         <div className="text-[10px] leading-relaxed px-1" style={{ color: 'var(--text-muted)' }}>
-          Aligned with the rationalized CBSE Class 10 syllabus (Maths Standard & Basic, Science & SST). Includes direct MCQs and official Assertion–Reason questions.
+          Strictly aligned with the rationalized CBSE Class {activeClass} syllabus. Includes Direct MCQs, Assertion–Reason & Case-based Board questions.
         </div>
       </div>
 

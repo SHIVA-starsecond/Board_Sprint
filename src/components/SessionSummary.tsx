@@ -56,7 +56,7 @@ export function SessionSummary({
     ? 'Solid Momentum! Keep Glowing'
     : 'Every Slip = One Point Saved!';
 
-  const useHi = (_subj: string) => language === 'hi';
+  const useHi = (_subj: string) => false;
 
   return (
     <motion.div

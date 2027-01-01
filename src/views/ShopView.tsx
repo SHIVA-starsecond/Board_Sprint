@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { Check, Cloud, Coins, Lock, LogOut, Palette, RefreshCw, Shield } from 'lucide-react';
 import { api } from '../lib/api';
 import { sfx } from '../lib/sound';
-import type { BootstrapData, PowerupType } from '../types';
+import type { BootstrapData, ClassLevel, PowerupType } from '../types';
+import { ClassSwitcherPill } from '../components/ClassSwitcherPill';
 import type { CloudUser } from '../lib/authClient';
 
 interface ShopViewProps {
   data: BootstrapData;
+  activeClass: ClassLevel;
+  onSwitchClass: (next: ClassLevel) => void;
   cloudUser: CloudUser | null;
   syncing: boolean;
   onOpenAuth: () => void;
@@ -18,6 +21,8 @@ interface ShopViewProps {
 
 export function ShopView({
   data,
+  activeClass,
+  onSwitchClass,
   cloudUser,
   syncing,
   onOpenAuth,
@@ -94,6 +99,17 @@ export function ShopView({
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.15fr] gap-4 lg:gap-5 items-start">
       <div className="space-y-4">
+      {/* Active Class Switcher */}
+      <div className="surface-card p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display font-bold text-sm">Active CBSE Class</h2>
+          <ClassSwitcherPill activeClass={activeClass} onChange={onSwitchClass} />
+        </div>
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+          Switching keeps each class’s mistakes, weak topics, weekly chapters, and sessions completely separate, while your Coins, XP, themes, and Reward Jar stay synced to your profile.
+        </p>
+      </div>
+
       {/* Cloud Account & Multi-Device Sync (only when cloud sync is enabled) */}
       {import.meta.env.VITE_ENABLE_CLOUD_SYNC === 'true' ? (
       <div className="surface-card p-4 space-y-3">

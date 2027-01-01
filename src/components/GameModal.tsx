@@ -96,8 +96,8 @@ export function GameModal({
   const finishedRef = useRef(false);
 
   const currentQ = questions[index];
-  const isBilingualAllowed = Boolean(currentQ);
-  const showHindi = Boolean(currentQ && lang === 'hi');
+  const isBilingualAllowed = false;
+  const showHindi = false;
 
   const multiplier = mode === 'rapid' ? (combo >= 4 ? 3 : combo >= 2 ? 2 : 1) : 1;
 
@@ -539,7 +539,15 @@ export function GameModal({
                       Assertion–Reason
                     </span>
                   )}
-                  {currentQ.subject === 'Maths' && currentQ.level && currentQ.level !== 'both' && (
+                  {currentQ.question_type === 'case' && (
+                    <span
+                      className="px-2 py-0.5 rounded-full"
+                      style={{ background: 'rgba(245,158,11,0.16)', color: 'var(--amber)' }}
+                    >
+                      Case-Based
+                    </span>
+                  )}
+                  {currentQ.class_level === '10' && currentQ.subject === 'Maths' && currentQ.level && currentQ.level !== 'both' && (
                     <span
                       className="px-2 py-0.5 rounded-full"
                       style={{
@@ -551,7 +559,24 @@ export function GameModal({
                     </span>
                   )}
                 </div>
-                <p className={`${currentQ.question_type === 'ar' ? 'text-[15px] md:text-[17px]' : 'text-[17px] md:text-xl'} leading-relaxed font-semibold whitespace-pre-line`}>
+
+                {currentQ.passage && (
+                  <div
+                    className="rounded-xl p-3.5 text-xs md:text-sm leading-relaxed border"
+                    style={{
+                      background: 'var(--surface-2)',
+                      borderColor: 'var(--border-strong)',
+                      color: 'var(--text)',
+                    }}
+                  >
+                    <div className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--amber)' }}>
+                      Case Study Passage
+                    </div>
+                    {currentQ.passage}
+                  </div>
+                )}
+
+                <p className={`${currentQ.question_type === 'ar' || currentQ.question_type === 'case' ? 'text-[15px] md:text-[17px]' : 'text-[17px] md:text-xl'} leading-relaxed font-semibold whitespace-pre-line`}>
                   {questionText}
                 </p>
               </div>
