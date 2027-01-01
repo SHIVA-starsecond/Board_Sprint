@@ -1,4 +1,4 @@
-import type { GoalSubject, RoadmapChapter, RoadmapTask, StudyRoadmap } from '../types';
+import type { ClassLevel, GoalSubject, RoadmapChapter, RoadmapTask, StudyRoadmap } from '../types';
 
 function toDateKey(d: Date): string {
   const y = d.getFullYear();
@@ -184,6 +184,7 @@ export function parseIndexText(rawText: string): RoadmapChapter[] {
  * splits large chapters cleanly into Part 1/2/..., and inserts milestone Revision days.
  */
 export function buildRoadmapSchedule({
+  class_level = '10',
   subject,
   bookTitle,
   hoursPerDay,
@@ -191,6 +192,7 @@ export function buildRoadmapSchedule({
   startDate,
   chapters,
 }: {
+  class_level?: ClassLevel;
   subject: GoalSubject;
   bookTitle: string;
   hoursPerDay: number;
@@ -305,6 +307,7 @@ export function buildRoadmapSchedule({
 
   return {
     id: uid('rm'),
+    class_level,
     subject,
     bookTitle: bookTitle.trim() || `${subject} Complete Plan`,
     hoursPerDay,

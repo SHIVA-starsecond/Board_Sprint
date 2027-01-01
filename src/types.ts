@@ -1,20 +1,44 @@
-export type Subject = 'Maths' | 'Science' | 'SST';
+export type ClassLevel = '10' | '12';
+export type Subject10 = 'Maths' | 'Science' | 'SST';
+export type Subject12 = 'Maths' | 'Physics' | 'Chemistry' | 'Biology';
+export type Subject = Subject10 | Subject12;
 export type MathsTrack = 'all' | 'standard' | 'basic';
-export type QuestionTypeFilter = 'all' | 'mcq' | 'ar';
+export type QuestionType = 'mcq' | 'ar' | 'case';
+export type QuestionTypeFilter = 'all' | QuestionType;
 export type GoalSubject = Subject | 'General';
 export type GameMode = 'chill' | 'rapid' | 'revenge' | 'boss';
 export type Language = 'en' | 'hi';
 export type ColorMode = 'dark' | 'light';
 export type PowerupType = 'fifty_fifty' | 'hint_peek' | 'time_freeze';
 
-export interface Question {
+export interface RawJsonQuestion {
   id: string;
+  class_level: ClassLevel;
   subject: Subject;
-  sub_subject?: string; // e.g., Physics / Chemistry / Biology, History / Geography / Civics / Economics
+  sub_subject?: string;
   topic: string;
   exam_tag: string;
-  level?: 'standard' | 'basic' | 'both'; // For Maths Standard (041) / Basic (241)
-  question_type?: 'mcq' | 'ar'; // Regular MCQ or Assertion-Reason MCQ
+  level?: 'standard' | 'basic' | 'both';
+  question_type?: QuestionType;
+  passage?: string;
+  question_en: string;
+  options: string[];
+  correct_option: number;
+  hint: string;
+  explanation: string;
+  source?: string;
+}
+
+export interface Question {
+  id: string;
+  class_level: ClassLevel;
+  subject: Subject;
+  sub_subject?: string;
+  topic: string;
+  exam_tag: string;
+  level?: 'standard' | 'basic' | 'both';
+  question_type?: QuestionType;
+  passage?: string;
   question_en: string;
   question_hi: string;
   options: { en: string[]; hi: string[] };
@@ -31,6 +55,7 @@ export interface Question {
 export interface UserProfile {
   id: number;
   name: string;
+  active_class: ClassLevel | null; // null on first launch -> shows onboarding selector
   target_exams: string[];
   daily_streak: number;
   last_played_date: string | null;
@@ -46,7 +71,7 @@ export interface UserProfile {
   language: Language;
   sound_enabled: boolean;
   questions_per_round?: number;
-  maths_track?: MathsTrack;
+  maths_track?: MathsTrack; // Used only when active_class === '10'
 }
 
 export interface RankInfo {
@@ -87,6 +112,7 @@ export interface BadgeDef {
 
 export interface WeeklyTopic {
   id: number;
+  class_level: ClassLevel;
   week_label: string;
   subject: Subject;
   topics: string[];
@@ -94,6 +120,7 @@ export interface WeeklyTopic {
 }
 
 export interface RadarItem {
+  class_level: ClassLevel;
   subject: string;
   topic: string;
   attempts: number;
@@ -112,6 +139,7 @@ export interface RadarData {
 
 export interface SessionRecord {
   id: number;
+  class_level: ClassLevel;
   date: string;
   mode: GameMode;
   subjects: string[];
@@ -140,7 +168,8 @@ export interface CustomReward {
 
 export interface DailyGoal {
   id: string;
-  date: string; // Local YYYY-MM-DD
+  class_level: ClassLevel;
+  date: string;
   title: string;
   subject: GoalSubject;
   completed: boolean;
@@ -151,12 +180,12 @@ export interface DailyGoal {
 export interface RoadmapChapter {
   id: string;
   title: string;
-  pages?: number; // Estimated page span from index (used for smart weighting)
+  pages?: number;
 }
 
 export interface RoadmapTask {
   id: string;
-  date: string; // Local YYYY-MM-DD
+  date: string;
   title: string;
   chapterId: string;
   minutes: number;
@@ -167,12 +196,13 @@ export interface RoadmapTask {
 
 export interface StudyRoadmap {
   id: string;
+  class_level: ClassLevel;
   subject: GoalSubject;
   bookTitle: string;
   hoursPerDay: number;
   totalDays: number;
-  startDate: string; // YYYY-MM-DD
-  endDate: string;   // YYYY-MM-DD
+  startDate: string;
+  endDate: string;
   chapters: RoadmapChapter[];
   tasks: RoadmapTask[];
   createdAt: string;
@@ -188,6 +218,7 @@ export interface DailyActivityEntry {
 
 export interface BootstrapData {
   user: UserProfile;
+  activeClass: ClassLevel | null;
   rank: RankInfo;
   ranks: Omit<RankInfo, 'xp' | 'nextRank' | 'nextRankXp' | 'progress'>[];
   themes: ThemeDef[];

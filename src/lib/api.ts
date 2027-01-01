@@ -1,5 +1,6 @@
 import type {
   BootstrapData,
+  ClassLevel,
   CustomReward,
   GameMode,
   MathsTrack,
@@ -13,7 +14,6 @@ import type {
 } from '../types';
 import { localStore } from './localStore';
 
-// BoardSprint 10 defaults to fast on-device browser storage (works completely offline on Vercel too!).
 export const IS_BROWSER_STORAGE = import.meta.env.VITE_STORAGE_MODE !== 'server';
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -22,30 +22,18 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     ...options,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || 'Something went gently sideways — please try again.');
-  }
+  if (!res.ok) throw new Error(data.error || 'Something went gently sideways — please try again.');
   return data as T;
 }
 
 const serverApi = {
   bootstrap: () => request<BootstrapData>('/api/bootstrap'),
-
+  setActiveClass: (classLevel: ClassLevel) => localStore.setActiveClass(classLevel),
   updateUser: (patch: Partial<UserProfile>) =>
-    request<{ user: UserProfile; rank: RankInfo }>('/api/user', {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
-    }),
-
+    request<{ user: UserProfile; rank: RankInfo }>('/api/user', { method: 'PATCH', body: JSON.stringify(patch) }),
   saveWeeklyTopics: (payload: { week_label?: string; subject: string; topics: string[] }) =>
-    request<WeeklyTopic>('/api/weekly-topics', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  deleteWeeklyTopic: (id: number) =>
-    request<{ ok: boolean }>(`/api/weekly-topics/${id}`, { method: 'DELETE' }),
-
+    request<WeeklyTopic>('/api/weekly-topics', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteWeeklyTopic: (id: number) => request<{ ok: boolean }>(`/api/weekly-topics/${id}`, { method: 'DELETE' }),
   fetchQuestions: (params: {
     mode: GameMode;
     subjects?: string[];
@@ -53,16 +41,7 @@ const serverApi = {
     limit?: number;
     mathsTrack?: MathsTrack;
     questionType?: QuestionTypeFilter;
-  }) => {
-    const qs = new URLSearchParams({ mode: params.mode });
-    if (params.limit) qs.set('limit', String(params.limit));
-    if (params.subjects?.length) qs.set('subjects', params.subjects.join(','));
-    if (params.topics?.length) qs.set('topics', params.topics.join(','));
-    if (params.mathsTrack) qs.set('mathsTrack', params.mathsTrack);
-    if (params.questionType) qs.set('questionType', params.questionType);
-    return request<{ questions: Question[]; mode: GameMode }>(`/api/questions?${qs.toString()}`);
-  },
-
+  }) => localStore.fetchQuestions(params),
   generateQuestions: (payload: {
     subject: string;
     topics: string[];
@@ -71,66 +50,29 @@ const serverApi = {
     mathsTrack?: MathsTrack;
     questionType?: QuestionTypeFilter;
   }) => localStore.generateQuestions(payload),
-
   toggleBookmark: (question_id: string) =>
-    request<{ bookmarked: boolean }>('/api/mistakes/bookmark', {
-      method: 'POST',
-      body: JSON.stringify({ question_id }),
-    }),
-
+    request<{ bookmarked: boolean }>('/api/mistakes/bookmark', { method: 'POST', body: JSON.stringify({ question_id }) }),
   usePowerup: (type: PowerupType) =>
-    request<{ ok: boolean; powerups: Record<PowerupType, number> }>('/api/powerups/use', {
-      method: 'POST',
-      body: JSON.stringify({ type }),
-    }),
-
+    request<{ ok: boolean; powerups: Record<PowerupType, number> }>('/api/powerups/use', { method: 'POST', body: JSON.stringify({ type }) }),
   buyPowerup: (type: PowerupType) =>
-    request<{ ok: boolean; user: UserProfile }>('/api/powerups/buy', {
-      method: 'POST',
-      body: JSON.stringify({ type }),
-    }),
-
+    request<{ ok: boolean; user: UserProfile }>('/api/powerups/buy', { method: 'POST', body: JSON.stringify({ type }) }),
   completeSession: (payload: {
     mode: GameMode;
-    answers: {
-      question_id: string;
-      selected_option: number | null;
-      time_ms: number;
-      multiplier: number;
-    }[];
+    answers: { question_id: string; selected_option: number | null; time_ms: number; multiplier: number }[];
     time_taken_sec: number;
     best_combo: number;
     negative_marking: boolean;
-  }) =>
-    request<SessionCompleteResult>('/api/sessions/complete', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
+  }) => request<SessionCompleteResult>('/api/sessions/complete', { method: 'POST', body: JSON.stringify(payload) }),
   unlockTheme: (theme_id: string) =>
-    request<{ user: UserProfile; alreadyUnlocked?: boolean; badgeUnlocked?: boolean }>(
-      '/api/shop/unlock-theme',
-      {
-        method: 'POST',
-        body: JSON.stringify({ theme_id }),
-      }
-    ),
-
-  createReward: (payload: { title: string; coin_cost: number; emoji: string }) =>
-    request<CustomReward>('/api/rewards', {
+    request<{ user: UserProfile; alreadyUnlocked?: boolean; badgeUnlocked?: boolean }>('/api/shop/unlock-theme', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ theme_id }),
     }),
-
+  createReward: (payload: { title: string; coin_cost: number; emoji: string }) =>
+    request<CustomReward>('/api/rewards', { method: 'POST', body: JSON.stringify(payload) }),
   redeemReward: (id: number) =>
-    request<{ reward: CustomReward; user: UserProfile; badgeUnlocked?: boolean }>(
-      `/api/rewards/${id}/redeem`,
-      { method: 'POST' }
-    ),
-
-  deleteReward: (id: number) =>
-    request<{ ok: boolean }>(`/api/rewards/${id}`, { method: 'DELETE' }),
-
+    request<{ reward: CustomReward; user: UserProfile; badgeUnlocked?: boolean }>(`/api/rewards/${id}/redeem`, { method: 'POST' }),
+  deleteReward: (id: number) => request<{ ok: boolean }>(`/api/rewards/${id}`, { method: 'DELETE' }),
   addGoal: localStore.addGoal,
   toggleGoal: localStore.toggleGoal,
   deleteGoal: localStore.deleteGoal,

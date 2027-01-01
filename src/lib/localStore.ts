@@ -1,5 +1,6 @@
 import type {
   BootstrapData,
+  ClassLevel,
   CustomReward,
   DailyGoal,
   GameMode,
@@ -18,19 +19,21 @@ import type {
   UserProfile,
   WeeklyTopic,
 } from '../types';
+import { CLASS_SUBJECTS } from './cbseConstants';
+import { getCachedQuestionById, loadClassQuestions } from './questionLoader';
 import { rebalanceRoadmap } from './roadmapScheduler';
 import {
   CLIENT_BADGES,
   CLIENT_POWERUP_CATALOG,
-  CLIENT_QUESTIONS,
   CLIENT_RANKS,
   CLIENT_STARTER_REWARDS,
   CLIENT_STARTER_WEEKLY_TOPICS,
   CLIENT_THEMES,
 } from './seedData';
 
-const STORAGE_KEY = 'boardsprint10_state_v1';
+const STORAGE_KEY = 'boardsprint_cbse_v1';
 let saveListener: ((state: PersistedState) => void) | null = null;
+let manifestCounts: Record<ClassLevel, { total: number; subjects: Record<string, number> }> | null = null;
 
 export function setOnStateSave(listener: ((state: PersistedState) => void) | null) {
   saveListener = listener;
@@ -41,18 +44,16 @@ export function getRawPersistedState(): PersistedState {
 }
 
 export function replaceRawPersistedState(incoming: PersistedState) {
-  const existingIds = new Set((incoming.questions || []).map((q) => q.id));
-  const mergedQuestions = [...(incoming.questions || [])];
-  for (const q of CLIENT_QUESTIONS) {
-    if (!existingIds.has(q.id)) mergedQuestions.push({ ...q });
-  }
   const normalized: PersistedState = {
     ...incoming,
-    questions: mergedQuestions,
-    dailyActivity: incoming.dailyActivity || backfillActivityFromSessions(incoming.sessions || []),
+    dailyActivity: incoming.dailyActivity || {},
     goals: Array.isArray(incoming.goals) ? incoming.goals : [],
     roadmaps: Array.isArray(incoming.roadmaps) ? incoming.roadmaps : [],
-    seenIds: Array.isArray(incoming.seenIds) ? incoming.seenIds : [],
+    mistakes: Array.isArray(incoming.mistakes) ? incoming.mistakes : [],
+    topicStats: Array.isArray(incoming.topicStats) ? incoming.topicStats : [],
+    weeklyTopics: Array.isArray(incoming.weeklyTopics) ? incoming.weeklyTopics : [],
+    sessions: Array.isArray(incoming.sessions) ? incoming.sessions : [],
+    seenIdsByClass: incoming.seenIdsByClass || { '10': [], '12': [] },
   };
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
@@ -63,7 +64,6 @@ export function replaceRawPersistedState(incoming: PersistedState) {
 
 interface PersistedState {
   user: UserProfile;
-  questions: Question[];
   weeklyTopics: WeeklyTopic[];
   mistakes: Question[];
   topicStats: (RadarItem & { total_time_ms: number })[];
@@ -72,7 +72,7 @@ interface PersistedState {
   dailyActivity?: Record<string, { questions: number; sessions: number; xp: number; tasks?: number }>;
   goals?: DailyGoal[];
   roadmaps?: StudyRoadmap[];
-  seenIds?: string[];
+  seenIdsByClass: Record<ClassLevel, string[]>;
   nextIds: { wt: number; session: number; reward: number };
 }
 
@@ -85,20 +85,6 @@ function getLocalDateKey(dateInput: Date | string = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
-function backfillActivityFromSessions(
-  sessions: SessionRecord[]
-): Record<string, { questions: number; sessions: number; xp: number }> {
-  const map: Record<string, { questions: number; sessions: number; xp: number }> = {};
-  for (const s of sessions) {
-    const key = getLocalDateKey(s.date);
-    if (!map[key]) map[key] = { questions: 0, sessions: 0, xp: 0 };
-    map[key].questions += s.total_questions || 0;
-    map[key].sessions += 1;
-    map[key].xp += s.xp_earned || 0;
-  }
-  return map;
-}
-
 function getIsoWeekLabel(date = new Date()): string {
   const temp = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
   const dayNum = temp.getUTCDay() || 7;
@@ -109,7 +95,7 @@ function getIsoWeekLabel(date = new Date()): string {
 }
 
 function computeRank(xp: number): RankInfo {
-  const PRESTIGE_STEP = 1500;
+  const PRESTIGE_STEP = 2000;
   let current = CLIENT_RANKS[0];
   let next: (typeof CLIENT_RANKS)[number] | null = CLIENT_RANKS[1] || null;
   for (let i = 0; i < CLIENT_RANKS.length; i++) {
@@ -125,24 +111,10 @@ function computeRank(xp: number): RankInfo {
     const lvNext = lvStart + PRESTIGE_STEP;
     const progress = Math.min(100, Math.round(((xp - lvStart) / PRESTIGE_STEP) * 100));
     const displayName = prestigeLv > 1 ? `${current.name} Lv. ${prestigeLv}` : current.name;
-    return {
-      ...current,
-      name: displayName,
-      title: displayName,
-      xp,
-      nextRank: `${current.name} Lv. ${prestigeLv + 1}`,
-      nextRankXp: lvNext,
-      progress,
-    };
+    return { ...current, name: displayName, title: displayName, xp, nextRank: `${current.name} Lv. ${prestigeLv + 1}`, nextRankXp: lvNext, progress };
   }
   const progress = Math.min(100, Math.round(((xp - current.minXp) / (next.minXp - current.minXp)) * 100));
-  return {
-    ...current,
-    xp,
-    nextRank: next.name,
-    nextRankXp: next.minXp,
-    progress,
-  };
+  return { ...current, xp, nextRank: next.name, nextRankXp: next.minXp, progress };
 }
 
 function shuffle<T>(arr: T[]): T[] {
@@ -154,16 +126,15 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
-function filterQuestionsByTrackAndType(
+function filterPool(
   pool: Question[],
+  classLevel: ClassLevel,
   mathsTrack: MathsTrack = 'all',
   questionType: QuestionTypeFilter = 'all'
 ): Question[] {
   return pool.filter((q) => {
-    if (questionType === 'ar' && q.question_type !== 'ar') return false;
-    if (questionType === 'mcq' && q.question_type === 'ar') return false;
-
-    if (q.subject === 'Maths' && mathsTrack !== 'all') {
+    if (questionType !== 'all' && (q.question_type || 'mcq') !== questionType) return false;
+    if (classLevel === '10' && q.subject === 'Maths' && mathsTrack !== 'all') {
       const lv = q.level || 'both';
       if (mathsTrack === 'standard') return lv === 'standard' || lv === 'both';
       if (mathsTrack === 'basic') return lv === 'basic' || lv === 'both';
@@ -172,11 +143,7 @@ function filterQuestionsByTrackAndType(
   });
 }
 
-function pickNonRepeating(
-  pool: Question[],
-  count: number,
-  seenIds: Set<string>
-): Question[] {
+function pickNonRepeating(pool: Question[], count: number, seenIds: Set<string>): Question[] {
   if (pool.length === 0) return [];
   const unseen = shuffle(pool.filter((q) => !seenIds.has(q.id)));
   if (unseen.length >= count) {
@@ -184,12 +151,10 @@ function pickNonRepeating(
     chosen.forEach((q) => seenIds.add(q.id));
     return chosen;
   }
-  // If pool is nearly cycled through, clear seenIds for this pool and top up smoothly!
   const chosen = [...unseen];
   const chosenIds = new Set(chosen.map((q) => q.id));
   pool.forEach((q) => seenIds.delete(q.id));
-  const refill = shuffle(pool.filter((q) => !chosenIds.has(q.id)));
-  for (const q of refill) {
+  for (const q of shuffle(pool.filter((q) => !chosenIds.has(q.id)))) {
     if (chosen.length >= count) break;
     chosen.push(q);
     seenIds.add(q.id);
@@ -198,47 +163,52 @@ function pickNonRepeating(
   return chosen;
 }
 
+function buildStarterWeeklyTopics(currentWeek: string): WeeklyTopic[] {
+  let id = 1;
+  const out: WeeklyTopic[] = [];
+  for (const cls of ['10', '12'] as ClassLevel[]) {
+    for (const wt of CLIENT_STARTER_WEEKLY_TOPICS[cls]) {
+      out.push({
+        id: id++,
+        class_level: cls,
+        week_label: currentWeek,
+        subject: wt.subject,
+        topics: [...wt.topics],
+        created_at: new Date().toISOString(),
+      });
+    }
+  }
+  return out;
+}
+
 function createInitialState(): PersistedState {
   const currentWeek = getIsoWeekLabel();
-  const starterMistakes = CLIENT_QUESTIONS.filter((q) => q.subject === 'Maths' || q.subject === 'Science')
-    .slice(0, 0); // Start with a fresh, welcoming Revenge List for Class 10 students!
-
-  return {
+  const state: PersistedState = {
     user: {
       id: 1,
-      name: 'Champ',
-      target_exams: ['CBSE Class 10 Board', 'Maths (041/241)', 'Science', 'SST'],
+      name: 'Scholar',
+      active_class: null, // Forces clean onboarding Class Selection screen on first visit!
+      target_exams: ['CBSE Board Exams'],
       daily_streak: 1,
       last_played_date: getLocalDateKey(),
       total_xp: 0,
       coins: 120,
       current_rank: 'Starter',
-      active_theme: 'pastel-calm',
-      color_mode: 'light',
+      active_theme: 'midnight-neon',
+      color_mode: 'dark',
       unlocked_themes: ['pastel-calm', 'midnight-neon'],
       unlocked_badges: [],
       powerups: { fifty_fifty: 3, hint_peek: 3, time_freeze: 2 },
-      negative_marking: false, // CBSE Class 10 boards have NO negative marking!
+      negative_marking: false, // CBSE Board exams have NO negative marking!
       language: 'en',
       sound_enabled: true,
       questions_per_round: 10,
       maths_track: 'all',
     },
-    questions: CLIENT_QUESTIONS.map((q) => ({ ...q })),
-    seenIds: [],
-    weeklyTopics: CLIENT_STARTER_WEEKLY_TOPICS.map((wt, idx) => ({
-      id: idx + 1,
-      week_label: currentWeek,
-      subject: wt.subject,
-      topics: [...wt.topics],
-      created_at: new Date().toISOString(),
-    })),
-    mistakes: starterMistakes,
+    weeklyTopics: buildStarterWeeklyTopics(currentWeek),
+    mistakes: [],
     topicStats: [],
     sessions: [],
-    dailyActivity: {},
-    goals: [],
-    roadmaps: [],
     rewards: CLIENT_STARTER_REWARDS.map((r, idx) => ({
       id: idx + 1,
       title: r.title,
@@ -247,8 +217,56 @@ function createInitialState(): PersistedState {
       times_redeemed: 0,
       created_at: new Date().toISOString(),
     })),
-    nextIds: { wt: 10, session: 1, reward: 10 },
+    dailyActivity: {},
+    goals: [],
+    roadmaps: [],
+    seenIdsByClass: { '10': [], '12': [] },
+    nextIds: { wt: 20, session: 1, reward: 20 },
   };
+
+  // Auto-migrate any existing Class 10 / Class 12 localStorage state cleanly (one-time)
+  try {
+    for (const [legacyKey, cls] of [
+      ['boardsprint10_state_v1', '10'],
+      ['boardsprint12_state_v1', '12'],
+    ] as const) {
+      const raw = window.localStorage.getItem(legacyKey);
+      if (!raw) continue;
+      const old = JSON.parse(raw);
+      if (old?.user?.total_xp) state.user.total_xp += Number(old.user.total_xp) || 0;
+      if (old?.user?.coins) state.user.coins = Math.max(state.user.coins, Number(old.user.coins) || 0);
+      if (Array.isArray(old?.mistakes)) {
+        for (const m of old.mistakes) {
+          state.mistakes.push({
+            ...m,
+            class_level: cls,
+            question_hi: m.question_en,
+            options: {
+              en: Array.isArray(m.options?.en) ? m.options.en : m.options,
+              hi: Array.isArray(m.options?.en) ? m.options.en : m.options,
+            },
+          });
+        }
+      }
+      if (Array.isArray(old?.topicStats)) {
+        for (const s of old.topicStats) state.topicStats.push({ ...s, class_level: cls });
+      }
+      if (Array.isArray(old?.sessions)) {
+        for (const s of old.sessions) state.sessions.push({ ...s, class_level: cls, id: state.nextIds.session++ });
+      }
+      if (Array.isArray(old?.goals)) {
+        for (const g of old.goals) state.goals!.push({ ...g, class_level: cls });
+      }
+      if (Array.isArray(old?.roadmaps)) {
+        for (const r of old.roadmaps) state.roadmaps!.push({ ...r, class_level: cls });
+      }
+    }
+    state.user.current_rank = computeRank(state.user.total_xp).name;
+  } catch {
+    // ignore migration parse errors safely
+  }
+
+  return state;
 }
 
 function loadState(): PersistedState {
@@ -256,35 +274,24 @@ function loadState(): PersistedState {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as PersistedState;
-      if (parsed && parsed.user && Array.isArray(parsed.questions)) {
-        // Keep the curated CBSE question bank fresh without losing student progress
-        const existingMap = new Map(parsed.questions.map((q) => [q.id, q]));
-        const latestIds = new Set(CLIENT_QUESTIONS.map((q) => q.id));
-        const changed =
-          parsed.questions.length !== CLIENT_QUESTIONS.length ||
-          CLIENT_QUESTIONS.some((q) => !existingMap.has(q.id));
-        if (changed) {
-          const customExtra = parsed.questions.filter(
-            (q) => !latestIds.has(q.id) && q.source === 'llm'
-          );
-          parsed.questions = [...CLIENT_QUESTIONS.map((q) => ({ ...q })), ...customExtra];
-        }
-        if (!Array.isArray(parsed.seenIds)) parsed.seenIds = [];
-        if (typeof parsed.user.questions_per_round !== 'number') {
-          parsed.user.questions_per_round = 10;
-        }
-        if (!parsed.user.maths_track) parsed.user.maths_track = 'all';
-        if (!parsed.dailyActivity || typeof parsed.dailyActivity !== 'object') {
-          parsed.dailyActivity = backfillActivityFromSessions(parsed.sessions || []);
-        }
+      if (parsed && parsed.user) {
+        if (!parsed.seenIdsByClass) parsed.seenIdsByClass = { '10': [], '12': [] };
+        if (!Array.isArray(parsed.seenIdsByClass['10'])) parsed.seenIdsByClass['10'] = [];
+        if (!Array.isArray(parsed.seenIdsByClass['12'])) parsed.seenIdsByClass['12'] = [];
+        if (!Array.isArray(parsed.mistakes)) parsed.mistakes = [];
+        if (!Array.isArray(parsed.topicStats)) parsed.topicStats = [];
+        if (!Array.isArray(parsed.weeklyTopics)) parsed.weeklyTopics = [];
+        if (!Array.isArray(parsed.sessions)) parsed.sessions = [];
         if (!Array.isArray(parsed.goals)) parsed.goals = [];
         if (!Array.isArray(parsed.roadmaps)) parsed.roadmaps = [];
-        if (changed) saveState(parsed);
+        if (!parsed.dailyActivity) parsed.dailyActivity = {};
+        if (!parsed.user.maths_track) parsed.user.maths_track = 'all';
+        if (typeof parsed.user.questions_per_round !== 'number') parsed.user.questions_per_round = 10;
         return parsed;
       }
     }
   } catch {
-    // ignore corrupt storage and re-seed
+    // ignore corrupt storage
   }
   const fresh = createInitialState();
   saveState(fresh);
@@ -306,16 +313,35 @@ function saveState(state: PersistedState) {
   }
 }
 
-function buildRadar(state: PersistedState): RadarData {
+async function ensureManifestCounts(): Promise<Record<ClassLevel, { total: number; subjects: Record<string, number> }>> {
+  if (manifestCounts) return manifestCounts;
+  try {
+    const res = await fetch('/data/manifest.json');
+    if (res.ok) {
+      const json = await res.json();
+      manifestCounts = json.counts;
+      return manifestCounts!;
+    }
+  } catch {
+    // fallback defaults
+  }
+  return {
+    '10': { total: 996, subjects: { Maths: 332, Science: 332, SST: 332 } },
+    '12': { total: 4048, subjects: { Maths: 1052, Physics: 1132, Chemistry: 812, Biology: 1052 } },
+  };
+}
+
+function buildRadar(state: PersistedState, classLevel: ClassLevel): RadarData {
   const mastered: RadarItem[] = [];
   const warming: RadarItem[] = [];
   const needs_love: RadarItem[] = [];
-  const sorted = [...state.topicStats].sort(
-    (a, b) => a.accuracy - b.accuracy || b.avg_speed_sec - a.avg_speed_sec
-  );
+  const scoped = state.topicStats
+    .filter((s) => s.class_level === classLevel)
+    .sort((a, b) => a.accuracy - b.accuracy || b.avg_speed_sec - a.avg_speed_sec);
 
-  for (const r of sorted) {
+  for (const r of scoped) {
     const item: RadarItem = {
+      class_level: r.class_level,
       subject: r.subject,
       topic: r.topic,
       attempts: r.attempts,
@@ -323,12 +349,13 @@ function buildRadar(state: PersistedState): RadarData {
       accuracy: Number(r.accuracy.toFixed(1)),
       avg_speed_sec: Number(r.avg_speed_sec.toFixed(1)),
     };
-    if (r.accuracy > 80 && r.avg_speed_sec <= 15) mastered.push({ ...item, bucket: 'mastered' });
-    else if (r.accuracy < 50 || r.avg_speed_sec > 20) needs_love.push({ ...item, bucket: 'needs_love' });
+    const fastLimit = classLevel === '10' ? 15 : 18;
+    const slowLimit = classLevel === '10' ? 20 : 25;
+    if (r.accuracy > 80 && r.avg_speed_sec <= fastLimit) mastered.push({ ...item, bucket: 'mastered' });
+    else if (r.accuracy < 50 || r.avg_speed_sec > slowLimit) needs_love.push({ ...item, bucket: 'needs_love' });
     else warming.push({ ...item, bucket: 'warming' });
   }
-
-  return { mastered, warming, needs_love, all: sorted };
+  return { mastered, warming, needs_love, all: scoped };
 }
 
 function awardBadge(state: PersistedState, badgeId: string): boolean {
@@ -342,33 +369,47 @@ function awardBadge(state: PersistedState, badgeId: string): boolean {
 export const localStore = {
   async bootstrap(): Promise<BootstrapData> {
     const state = loadState();
-    const active = state.mistakes.filter((m) => m.status === 'active');
-    const defeated = state.mistakes.filter((m) => m.status === 'defeated');
-    const countsMap = new Map<string, number>();
-    for (const q of state.questions) countsMap.set(q.subject, (countsMap.get(q.subject) || 0) + 1);
+    const activeClass: ClassLevel = state.user.active_class || '10';
+    const counts = await ensureManifestCounts();
+    const classCounts = counts[activeClass] || counts['10'];
+
+    const activeMistakes = state.mistakes.filter((m) => m.class_level === activeClass && m.status === 'active');
+    const defeatedMistakes = state.mistakes.filter((m) => m.class_level === activeClass && m.status === 'defeated');
 
     return {
       user: state.user,
+      activeClass: state.user.active_class,
       rank: computeRank(state.user.total_xp),
       ranks: CLIENT_RANKS,
       themes: CLIENT_THEMES,
       powerupCatalog: CLIENT_POWERUP_CATALOG,
       badges: CLIENT_BADGES,
-      weeklyTopics: [...state.weeklyTopics].sort((a, b) => b.id - a.id),
-      mistakes: { active, defeated },
-      radar: buildRadar(state),
-      sessions: state.sessions.slice(0, 15),
+      weeklyTopics: state.weeklyTopics.filter((w) => w.class_level === activeClass).sort((a, b) => b.id - a.id),
+      mistakes: { active: activeMistakes, defeated: defeatedMistakes },
+      radar: buildRadar(state, activeClass),
+      sessions: state.sessions.filter((s) => s.class_level === activeClass).slice(0, 15),
       rewards: [...state.rewards].sort((a, b) => a.coin_cost - b.coin_cost || a.id - b.id),
       dailyActivity: state.dailyActivity || {},
-      goals: state.goals || [],
-      roadmaps: state.roadmaps || [],
+      goals: (state.goals || []).filter((g) => g.class_level === activeClass),
+      roadmaps: (state.roadmaps || []).filter((r) => r.class_level === activeClass),
       meta: {
-        totalQuestions: state.questions.length,
-        subjectCounts: [...countsMap.entries()].map(([subject, count]) => ({ subject, count })),
+        totalQuestions: classCounts.total,
+        subjectCounts: Object.entries(classCounts.subjects).map(([subject, count]) => ({ subject, count })),
         currentWeek: getIsoWeekLabel(),
         llmConfigured: false,
       },
     };
+  },
+
+  async setActiveClass(classLevel: ClassLevel) {
+    const state = loadState();
+    state.user.active_class = classLevel;
+    state.user.target_exams =
+      classLevel === '10'
+        ? ['CBSE Class 10 Board', 'Maths (041/241)', 'Science', 'SST']
+        : ['CBSE Class 12 Board', 'Maths (041)', 'Physics (042)', 'Chemistry (043)', 'Biology (044)'];
+    saveState(state);
+    return localStore.bootstrap();
   },
 
   async updateUser(patch: Partial<UserProfile>) {
@@ -380,10 +421,11 @@ export const localStore = {
 
   async saveWeeklyTopics(payload: { week_label?: string; subject: string; topics: string[] }) {
     const state = loadState();
+    const classLevel: ClassLevel = state.user.active_class || '10';
     const weekLabel = payload.week_label || getIsoWeekLabel();
     const cleanTopics = [...new Set(payload.topics.map((t) => t.trim()).filter(Boolean))];
     const existing = state.weeklyTopics.find(
-      (w) => w.week_label === weekLabel && w.subject === payload.subject
+      (w) => w.class_level === classLevel && w.week_label === weekLabel && w.subject === payload.subject
     );
     if (existing) {
       existing.topics = [...new Set([...existing.topics, ...cleanTopics])];
@@ -392,6 +434,7 @@ export const localStore = {
     }
     const created: WeeklyTopic = {
       id: state.nextIds.wt++,
+      class_level: classLevel,
       week_label: weekLabel,
       subject: payload.subject as Subject,
       topics: cleanTopics,
@@ -418,90 +461,84 @@ export const localStore = {
     questionType?: QuestionTypeFilter;
   }) {
     const state = loadState();
+    const classLevel: ClassLevel = state.user.active_class || '10';
     const limit = Math.max(1, Math.min(50, params.limit || 10));
     const track = params.mathsTrack || state.user.maths_track || 'all';
     const qType = params.questionType || 'all';
 
     if (params.mode === 'revenge') {
-      const active = state.mistakes.filter((m) => m.status === 'active');
+      const active = state.mistakes.filter((m) => m.class_level === classLevel && m.status === 'active');
       return { questions: shuffle(active).slice(0, limit), mode: params.mode };
     }
 
-    const seenIds = new Set<string>(state.seenIds || []);
-    const subjectsFilter = (params.subjects || []).filter((s) => s !== 'All') as Subject[];
+    const validSubjects = CLASS_SUBJECTS[classLevel];
+    const subjectsFilter = (params.subjects || []).filter((s) => s !== 'All' && validSubjects.includes(s as Subject)) as Subject[];
     const topicsLower = (params.topics || []).map((t) => t.trim().toLowerCase()).filter(Boolean);
 
-    let basePool = state.questions;
-    if (subjectsFilter.length > 0) {
-      basePool = basePool.filter((q) => subjectsFilter.includes(q.subject));
-    }
-    basePool = filterQuestionsByTrackAndType(basePool, track, qType);
+    // Lazy-loads ONLY the selected class & subject JSON files!
+    let basePool = await loadClassQuestions(classLevel, subjectsFilter.length ? subjectsFilter : validSubjects);
+    basePool = filterPool(basePool, classLevel, track, qType);
 
     if (topicsLower.length > 0) {
-      const topicMatched = basePool.filter((q) => {
+      const matched = basePool.filter((q) => {
         const qt = q.topic.toLowerCase();
-        const qSub = (q.sub_subject || '').toLowerCase();
-        return topicsLower.some((t) => qt.includes(t) || t.includes(qt) || (qSub && qSub === t));
+        return topicsLower.some((t) => qt === t || qt.includes(t) || t.includes(qt));
       });
-      if (topicMatched.length > 0) {
-        basePool = topicMatched;
-      }
+      if (matched.length > 0) basePool = matched;
     }
 
+    const seenIds = new Set<string>(state.seenIdsByClass[classLevel] || []);
+
     if (params.mode === 'boss') {
-      const activeMistakes = shuffle(state.mistakes.filter((m) => m.status === 'active')).slice(0, 2);
+      const activeMistakes = shuffle(
+        state.mistakes.filter((m) => m.class_level === classLevel && m.status === 'active')
+      ).slice(0, 2);
       const bossPool: Question[] = [...activeMistakes];
       const weakTopics = new Set(
         state.topicStats
-          .filter((r) => r.accuracy < 75)
+          .filter((r) => r.class_level === classLevel && r.accuracy < 75)
           .map((r) => r.topic.toLowerCase())
       );
       const weakCandidates = basePool.filter((q) => weakTopics.has(q.topic.toLowerCase()));
       const sourcePool = weakCandidates.length >= 3 ? weakCandidates : basePool;
-      const picked = pickNonRepeating(
-        sourcePool.filter((q) => !bossPool.some((x) => x.id === q.id)),
-        Math.max(0, 5 - bossPool.length),
-        seenIds
-      );
-      bossPool.push(...picked);
-      if (bossPool.length < 5) {
-        const fallback = pickNonRepeating(
-          basePool.filter((q) => !bossPool.some((x) => x.id === q.id)),
-          5 - bossPool.length,
+      bossPool.push(
+        ...pickNonRepeating(
+          sourcePool.filter((q) => !bossPool.some((x) => x.id === q.id)),
+          Math.max(0, 5 - bossPool.length),
           seenIds
+        )
+      );
+      if (bossPool.length < 5) {
+        bossPool.push(
+          ...pickNonRepeating(
+            basePool.filter((q) => !bossPool.some((x) => x.id === q.id)),
+            5 - bossPool.length,
+            seenIds
+          )
         );
-        bossPool.push(...fallback);
       }
-      state.seenIds = [...seenIds].slice(-300);
+      state.seenIdsByClass[classLevel] = [...seenIds].slice(-800);
       saveState(state);
       return { questions: shuffle(bossPool).slice(0, 5), mode: 'boss' as GameMode };
     }
 
-    // For balanced mixed rounds when "All" subjects are selected, interleave Maths / Science / SST fairly
     let batch: Question[];
     if (subjectsFilter.length === 0 && topicsLower.length === 0) {
-      const perSubj = Math.max(1, Math.floor(limit / 3));
-      const mathsPick = pickNonRepeating(basePool.filter((q) => q.subject === 'Maths'), perSubj, seenIds);
-      const sciPick = pickNonRepeating(basePool.filter((q) => q.subject === 'Science'), perSubj, seenIds);
-      const sstPick = pickNonRepeating(basePool.filter((q) => q.subject === 'SST'), perSubj, seenIds);
-      batch = [...mathsPick, ...sciPick, ...sstPick];
+      const perSubj = Math.max(1, Math.floor(limit / validSubjects.length));
+      batch = [];
+      for (const s of validSubjects) {
+        batch.push(...pickNonRepeating(basePool.filter((q) => q.subject === s), perSubj, seenIds));
+      }
       const used = new Set(batch.map((q) => q.id));
       if (batch.length < limit) {
-        batch.push(
-          ...pickNonRepeating(
-            basePool.filter((q) => !used.has(q.id)),
-            limit - batch.length,
-            seenIds
-          )
-        );
+        batch.push(...pickNonRepeating(basePool.filter((q) => !used.has(q.id)), limit - batch.length, seenIds));
       }
     } else {
       batch = pickNonRepeating(basePool, limit, seenIds);
     }
 
-    state.seenIds = [...seenIds].slice(-300);
+    state.seenIdsByClass[classLevel] = [...seenIds].slice(-800);
     saveState(state);
-
     return { questions: shuffle(batch), mode: params.mode };
   },
 
@@ -513,6 +550,8 @@ export const localStore = {
     mathsTrack?: MathsTrack;
     questionType?: QuestionTypeFilter;
   }) {
+    const state = loadState();
+    const classLevel: ClassLevel = state.user.active_class || '10';
     const count = Math.max(1, Math.min(50, payload.count || 10));
     const res = await localStore.fetchQuestions({
       mode: 'chill',
@@ -524,28 +563,23 @@ export const localStore = {
     });
     return {
       source: 'seed_fallback' as const,
-      message: `Picked ${res.questions.length} verified CBSE ${payload.subject} PYQs for you!`,
+      message: `Picked ${res.questions.length} verified CBSE Class ${classLevel} ${payload.subject} PYQs!`,
       questions: res.questions,
     };
   },
 
   async toggleBookmark(question_id: string) {
     const state = loadState();
-    const q = state.questions.find((x) => x.id === question_id);
-    if (!q) return { bookmarked: false };
-    const existing = state.mistakes.find((m) => m.id === question_id);
+    const classLevel: ClassLevel = state.user.active_class || '10';
+    const existing = state.mistakes.find((m) => m.class_level === classLevel && m.id === question_id);
     if (existing) {
       existing.bookmarked = !existing.bookmarked;
       saveState(state);
       return { bookmarked: Boolean(existing.bookmarked) };
     }
-    state.mistakes.push({
-      ...q,
-      mastered_count: 0,
-      bookmarked: true,
-      status: 'active',
-      wrong_choice: null,
-    });
+    const q = getCachedQuestionById(classLevel, question_id);
+    if (!q) return { bookmarked: false };
+    state.mistakes.push({ ...q, class_level: classLevel, mastered_count: 0, bookmarked: true, status: 'active', wrong_choice: null });
     saveState(state);
     return { bookmarked: true };
   },
@@ -581,6 +615,7 @@ export const localStore = {
     negative_marking: boolean;
   }): Promise<SessionCompleteResult> {
     const state = loadState();
+    const classLevel: ClassLevel = state.user.active_class || '10';
     const subjectsSet = new Set<string>();
     let correctCount = 0;
     let wrongCount = 0;
@@ -593,8 +628,8 @@ export const localStore = {
 
     for (const ans of payload.answers) {
       const q =
-        state.questions.find((x) => x.id === ans.question_id) ||
-        state.mistakes.find((x) => x.id === ans.question_id);
+        getCachedQuestionById(classLevel, ans.question_id) ||
+        state.mistakes.find((m) => m.class_level === classLevel && m.id === ans.question_id);
       if (!q) continue;
       subjectsSet.add(q.subject);
       const elapsedMs = Math.max(500, ans.time_ms || 5000);
@@ -605,7 +640,7 @@ export const localStore = {
         skippedCount += 1;
       } else if (isCorrect) {
         correctCount += 1;
-        rawScore += 1; // Authentic CBSE Class 10 board MCQ = +1 mark!
+        rawScore += 1;
         const mult = payload.mode === 'rapid' ? Math.min(3, Math.max(1, ans.multiplier || 1)) : 1;
         coinsEarned += 12 * mult;
         xpEarned += 20 * mult;
@@ -615,7 +650,9 @@ export const localStore = {
       }
 
       if (!isSkipped) {
-        const stat = state.topicStats.find((s) => s.subject === q.subject && s.topic === q.topic);
+        const stat = state.topicStats.find(
+          (s) => s.class_level === classLevel && s.subject === q.subject && s.topic === q.topic
+        );
         if (stat) {
           stat.attempts += 1;
           stat.correct += isCorrect ? 1 : 0;
@@ -624,6 +661,7 @@ export const localStore = {
           stat.avg_speed_sec = stat.total_time_ms / stat.attempts / 1000;
         } else {
           state.topicStats.push({
+            class_level: classLevel,
             subject: q.subject,
             topic: q.topic,
             attempts: 1,
@@ -636,7 +674,7 @@ export const localStore = {
       }
 
       if (!isCorrect && !isSkipped) {
-        const existing = state.mistakes.find((m) => m.id === q.id);
+        const existing = state.mistakes.find((m) => m.class_level === classLevel && m.id === q.id);
         if (existing) {
           existing.wrong_choice = ans.selected_option;
           existing.mastered_count = 0;
@@ -644,6 +682,7 @@ export const localStore = {
         } else {
           state.mistakes.push({
             ...q,
+            class_level: classLevel,
             wrong_choice: ans.selected_option,
             mastered_count: 0,
             bookmarked: false,
@@ -651,7 +690,7 @@ export const localStore = {
           });
         }
       } else if (isCorrect && payload.mode === 'revenge') {
-        const m = state.mistakes.find((x) => x.id === q.id);
+        const m = state.mistakes.find((x) => x.class_level === classLevel && x.id === q.id);
         if (m && m.status === 'active') {
           m.mastered_count = (m.mastered_count || 0) + 1;
           if (m.mastered_count >= 2) {
@@ -670,7 +709,6 @@ export const localStore = {
       coinsEarned += 150;
       xpEarned += 180;
     }
-
     coinsEarned += 20;
     xpEarned += 25;
 
@@ -680,12 +718,11 @@ export const localStore = {
     const avgSpeedSec = totalQuestions > 0 ? Number((totalTime / totalQuestions).toFixed(1)) : 0;
 
     const today = getLocalDateKey();
-    const yesterdayDate = new Date();
-    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-    const yesterday = getLocalDateKey(yesterdayDate);
+    const yDate = new Date();
+    yDate.setDate(yDate.getDate() - 1);
+    const yesterday = getLocalDateKey(yDate);
     if (state.user.last_played_date !== today) {
-      state.user.daily_streak =
-        state.user.last_played_date === yesterday ? state.user.daily_streak + 1 : 1;
+      state.user.daily_streak = state.user.last_played_date === yesterday ? state.user.daily_streak + 1 : 1;
       state.user.last_played_date = today;
     }
 
@@ -696,14 +733,13 @@ export const localStore = {
     state.user.current_rank = nextRank.name;
 
     if (awardBadge(state, 'first-sprint')) newlyUnlockedBadges.push('first-sprint');
-    if ((state.user.daily_streak >= 3 || payload.best_combo >= 5) && awardBadge(state, 'streak-3')) {
-      newlyUnlockedBadges.push('streak-3');
-    }
+    if ((state.user.daily_streak >= 3 || payload.best_combo >= 5) && awardBadge(state, 'streak-3')) newlyUnlockedBadges.push('streak-3');
     if (defeatedNow > 0 && awardBadge(state, 'revenge-slayer')) newlyUnlockedBadges.push('revenge-slayer');
     if (bossChestWon && awardBadge(state, 'boss-buster')) newlyUnlockedBadges.push('boss-buster');
 
     const sessionRecord: SessionRecord = {
       id: state.nextIds.session++,
+      class_level: classLevel,
       date: new Date().toISOString(),
       mode: payload.mode,
       subjects: [...subjectsSet],
@@ -722,9 +758,7 @@ export const localStore = {
     };
     state.sessions.unshift(sessionRecord);
     if (!state.dailyActivity) state.dailyActivity = {};
-    if (!state.dailyActivity[today]) {
-      state.dailyActivity[today] = { questions: 0, sessions: 0, xp: 0 };
-    }
+    if (!state.dailyActivity[today]) state.dailyActivity[today] = { questions: 0, sessions: 0, xp: 0 };
     state.dailyActivity[today].questions += totalQuestions;
     state.dailyActivity[today].sessions += 1;
     state.dailyActivity[today].xp += xpEarned;
@@ -732,22 +766,14 @@ export const localStore = {
 
     return {
       session: sessionRecord,
-      rewards: {
-        coinsEarned,
-        xpEarned,
-        bossChestWon,
-        defeatedNow,
-        rankedUp: nextRank.name !== prevRank.name,
-        newRank: nextRank.name,
-        newlyUnlockedBadges,
-      },
+      rewards: { coinsEarned, xpEarned, bossChestWon, defeatedNow, rankedUp: nextRank.name !== prevRank.name, newRank: nextRank.name, newlyUnlockedBadges },
       user: state.user,
       rank: nextRank,
-      radar: buildRadar(state),
+      radar: buildRadar(state, classLevel),
       dailyActivity: { ...state.dailyActivity },
       mistakes: {
-        active: state.mistakes.filter((m) => m.status === 'active'),
-        defeated: state.mistakes.filter((m) => m.status === 'defeated'),
+        active: state.mistakes.filter((m) => m.class_level === classLevel && m.status === 'active'),
+        defeated: state.mistakes.filter((m) => m.class_level === classLevel && m.status === 'defeated'),
       },
     };
   },
@@ -761,9 +787,7 @@ export const localStore = {
       saveState(state);
       return { user: state.user, alreadyUnlocked: true };
     }
-    if (state.user.coins < theme.cost) {
-      throw new Error(`Need ${theme.cost} Coins to unlock ${theme.name}!`);
-    }
+    if (state.user.coins < theme.cost) throw new Error(`Need ${theme.cost} Coins to unlock ${theme.name}!`);
     state.user.coins -= theme.cost;
     state.user.unlocked_themes.push(theme_id);
     state.user.active_theme = theme_id;
@@ -810,10 +834,12 @@ export const localStore = {
 
   async addGoal(payload: { title: string; subject: GoalSubject; date?: string }): Promise<DailyGoal> {
     const state = loadState();
+    const classLevel: ClassLevel = state.user.active_class || '10';
     const title = payload.title.trim();
     if (!title) throw new Error('Please enter a goal title.');
     const goal: DailyGoal = {
       id: `goal-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      class_level: classLevel,
       date: payload.date || getLocalDateKey(),
       title,
       subject: payload.subject || 'General',
@@ -826,22 +852,13 @@ export const localStore = {
     return goal;
   },
 
-  async toggleGoal(id: string): Promise<{
-    goal: DailyGoal;
-    user: UserProfile;
-    rank: RankInfo;
-    dailyActivity: Record<string, { questions: number; sessions: number; xp: number; tasks?: number }>;
-  }> {
+  async toggleGoal(id: string) {
     const state = loadState();
-    if (!state.goals) state.goals = [];
-    const goal = state.goals.find((g) => g.id === id);
+    const goal = (state.goals || []).find((g) => g.id === id);
     if (!goal) throw new Error('Goal not found');
-
     if (!state.dailyActivity) state.dailyActivity = {};
     const dayKey = goal.date || getLocalDateKey();
-    if (!state.dailyActivity[dayKey]) {
-      state.dailyActivity[dayKey] = { questions: 0, sessions: 0, xp: 0, tasks: 0 };
-    }
+    if (!state.dailyActivity[dayKey]) state.dailyActivity[dayKey] = { questions: 0, sessions: 0, xp: 0, tasks: 0 };
 
     if (!goal.completed) {
       goal.completed = true;
@@ -850,18 +867,6 @@ export const localStore = {
       state.dailyActivity[dayKey].xp += 15;
       state.user.coins += 10;
       state.user.total_xp += 15;
-      const nextRank = computeRank(state.user.total_xp);
-      state.user.current_rank = nextRank.name;
-
-      const today = getLocalDateKey();
-      const yesterdayDate = new Date();
-      yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-      const yesterday = getLocalDateKey(yesterdayDate);
-      if (state.user.last_played_date !== today && dayKey === today) {
-        state.user.daily_streak =
-          state.user.last_played_date === yesterday ? state.user.daily_streak + 1 : 1;
-        state.user.last_played_date = today;
-      }
     } else {
       goal.completed = false;
       goal.completed_at = undefined;
@@ -869,17 +874,10 @@ export const localStore = {
       state.dailyActivity[dayKey].xp = Math.max(0, state.dailyActivity[dayKey].xp - 15);
       state.user.coins = Math.max(0, state.user.coins - 10);
       state.user.total_xp = Math.max(0, state.user.total_xp - 15);
-      const nextRank = computeRank(state.user.total_xp);
-      state.user.current_rank = nextRank.name;
     }
-
+    state.user.current_rank = computeRank(state.user.total_xp).name;
     saveState(state);
-    return {
-      goal,
-      user: state.user,
-      rank: computeRank(state.user.total_xp),
-      dailyActivity: { ...state.dailyActivity },
-    };
+    return { goal, user: state.user, rank: computeRank(state.user.total_xp), dailyActivity: { ...state.dailyActivity } };
   },
 
   async deleteGoal(id: string) {
@@ -891,10 +889,10 @@ export const localStore = {
 
   async carryOverGoals(fromDate: string, toDate: string) {
     const state = loadState();
-    if (!state.goals) state.goals = [];
+    const classLevel: ClassLevel = state.user.active_class || '10';
     let moved = 0;
-    for (const g of state.goals) {
-      if (g.date === fromDate && !g.completed) {
+    for (const g of state.goals || []) {
+      if (g.class_level === classLevel && g.date === fromDate && !g.completed) {
         g.date = toDate;
         moved += 1;
       }
@@ -903,17 +901,16 @@ export const localStore = {
     return { moved };
   },
 
-  async saveRoadmap(roadmap: StudyRoadmap): Promise<StudyRoadmap> {
+  async saveRoadmap(roadmap: Omit<StudyRoadmap, 'class_level'> & { class_level?: ClassLevel }): Promise<StudyRoadmap> {
     const state = loadState();
+    const classLevel: ClassLevel = roadmap.class_level || state.user.active_class || '10';
+    const full: StudyRoadmap = { ...roadmap, class_level: classLevel };
     if (!state.roadmaps) state.roadmaps = [];
-    const idx = state.roadmaps.findIndex((r) => r.id === roadmap.id);
-    if (idx >= 0) {
-      state.roadmaps[idx] = roadmap;
-    } else {
-      state.roadmaps.unshift(roadmap);
-    }
+    const idx = state.roadmaps.findIndex((r) => r.id === full.id);
+    if (idx >= 0) state.roadmaps[idx] = full;
+    else state.roadmaps.unshift(full);
     saveState(state);
-    return roadmap;
+    return full;
   },
 
   async deleteRoadmap(id: string) {
@@ -925,17 +922,13 @@ export const localStore = {
 
   async toggleRoadmapTask(roadmapId: string, taskId: string) {
     const state = loadState();
-    if (!state.roadmaps) state.roadmaps = [];
-    const roadmap = state.roadmaps.find((r) => r.id === roadmapId);
+    const roadmap = (state.roadmaps || []).find((r) => r.id === roadmapId);
     if (!roadmap) throw new Error('Roadmap not found');
     const task = roadmap.tasks.find((t) => t.id === taskId);
     if (!task) throw new Error('Task not found');
-
     if (!state.dailyActivity) state.dailyActivity = {};
     const dayKey = getLocalDateKey();
-    if (!state.dailyActivity[dayKey]) {
-      state.dailyActivity[dayKey] = { questions: 0, sessions: 0, xp: 0, tasks: 0 };
-    }
+    if (!state.dailyActivity[dayKey]) state.dailyActivity[dayKey] = { questions: 0, sessions: 0, xp: 0, tasks: 0 };
 
     if (!task.completed) {
       task.completed = true;
@@ -944,15 +937,6 @@ export const localStore = {
       state.dailyActivity[dayKey].xp += 15;
       state.user.coins += 10;
       state.user.total_xp += 15;
-      state.user.current_rank = computeRank(state.user.total_xp).name;
-      const yesterdayDate = new Date();
-      yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-      const yesterday = getLocalDateKey(yesterdayDate);
-      if (state.user.last_played_date !== dayKey) {
-        state.user.daily_streak =
-          state.user.last_played_date === yesterday ? state.user.daily_streak + 1 : 1;
-        state.user.last_played_date = dayKey;
-      }
     } else {
       task.completed = false;
       task.completed_at = undefined;
@@ -960,28 +944,20 @@ export const localStore = {
       state.dailyActivity[dayKey].xp = Math.max(0, state.dailyActivity[dayKey].xp - 15);
       state.user.coins = Math.max(0, state.user.coins - 10);
       state.user.total_xp = Math.max(0, state.user.total_xp - 15);
-      state.user.current_rank = computeRank(state.user.total_xp).name;
     }
-
+    state.user.current_rank = computeRank(state.user.total_xp).name;
     roadmap.updatedAt = new Date().toISOString();
     saveState(state);
-    return {
-      roadmap,
-      task,
-      user: state.user,
-      rank: computeRank(state.user.total_xp),
-      dailyActivity: { ...state.dailyActivity },
-    };
+    return { roadmap, task, user: state.user, rank: computeRank(state.user.total_xp), dailyActivity: { ...state.dailyActivity } };
   },
 
   async rebalanceRoadmapById(roadmapId: string, mode: 'keep_deadline' | 'extend_deadline') {
     const state = loadState();
-    if (!state.roadmaps) state.roadmaps = [];
-    const idx = state.roadmaps.findIndex((r) => r.id === roadmapId);
+    const idx = (state.roadmaps || []).findIndex((r) => r.id === roadmapId);
     if (idx < 0) throw new Error('Roadmap not found');
     const todayKey = getLocalDateKey();
-    const { updated, movedCount } = rebalanceRoadmap(state.roadmaps[idx], todayKey, mode);
-    state.roadmaps[idx] = updated;
+    const { updated, movedCount } = rebalanceRoadmap(state.roadmaps![idx], todayKey, mode);
+    state.roadmaps![idx] = updated;
     saveState(state);
     return { roadmap: updated, movedCount };
   },
