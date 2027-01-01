@@ -1,0 +1,32 @@
+{
+  "generatedAt": "2027-01-01T09:04:36.203Z",
+  "counts": {
+    "10": {
+      "total": 996,
+      "subjects": {
+        "Maths": 332,
+        "Science": 332,
+        "SST": 332
+      },
+      "formats": {
+        "mcq": 848,
+        "ar": 112,
+        "case": 36
+      }
+    },
+    "12": {
+      "total": 4048,
+      "subjects": {
+        "Maths": 1052,
+        "Physics": 1132,
+        "Chemistry": 812,
+        "Biology": 1052
+      },
+      "formats": {
+        "mcq": 3400,
+        "ar": 600,
+        "case": 48
+      }
+    }
+  }
+}
