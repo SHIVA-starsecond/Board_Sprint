@@ -1,6 +1,6 @@
 import { BookOpen, CheckSquare, Gift, GraduationCap, Home, Radar, ShoppingBag } from 'lucide-react';
 import { motion } from 'framer-motion';
-import type { RankInfo } from '../types';
+import type { ClassLevel, RankInfo } from '../types';
 
 export type TabId = 'home' | 'planner' | 'topics' | 'radar' | 'rewards' | 'shop';
 
@@ -86,6 +86,7 @@ export function BottomNav({ active, onChange, mistakeCount, affordableRewards, p
 }
 
 interface DesktopSidebarProps extends BottomNavProps {
+  activeClass: ClassLevel;
   rank: RankInfo;
   userName: string;
   cloudEmail?: string | null;
@@ -98,10 +99,10 @@ export function DesktopSidebar({
   mistakeCount,
   affordableRewards,
   pendingGoalsCount = 0,
+  activeClass,
   rank,
   userName,
   cloudEmail,
-  onOpenAuth,
 }: DesktopSidebarProps) {
   return (
     <aside
@@ -121,9 +122,9 @@ export function DesktopSidebar({
             <GraduationCap className="w-4 h-4 text-white" />
           </div>
           <div className="leading-tight min-w-0">
-            <div className="font-display font-bold text-base tracking-tight">BoardSprint 10</div>
+            <div className="font-display font-bold text-base tracking-tight">BoardSprint CBSE</div>
             <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
-              CBSE Class 10 Boards
+              Class {activeClass} · Boards
             </div>
           </div>
         </div>

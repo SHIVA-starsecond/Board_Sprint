@@ -104,7 +104,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
                 </div>
                 <div>
                   <h2 className="font-display font-bold text-lg leading-tight">
-                    {mode === 'signin' ? 'Sign in to BoardSprint 10' : 'Create your account'}
+                    {mode === 'signin' ? 'Sign in to BoardSprint CBSE' : 'Create your account'}
                   </h2>
                   <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                     Sync your progress across phone & laptop

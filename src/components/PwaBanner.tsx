@@ -25,7 +25,7 @@ export function PwaBanner({ canInstall, onInstall }: PwaBannerProps) {
           <Download className="w-4 h-4" />
         </div>
         <div className="min-w-0">
-          <div className="text-xs font-bold truncate">Add BoardSprint 10 to Home Screen</div>
+          <div className="text-xs font-bold truncate">Add BoardSprint CBSE to Home Screen</div>
           <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
             One-tap native feel + offline revision
           </div>
