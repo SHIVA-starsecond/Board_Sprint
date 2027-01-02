@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T09:04:36.203Z",
+  "generatedAt": "2027-01-02T06:55:08.099Z",
   "counts": {
     "10": {
       "total": 996,
@@ -15,17 +15,17 @@
       }
     },
     "12": {
-      "total": 4048,
+      "total": 6048,
       "subjects": {
-        "Maths": 1052,
-        "Physics": 1132,
-        "Chemistry": 812,
-        "Biology": 1052
+        "Physics": 1692,
+        "Chemistry": 1212,
+        "Maths": 1572,
+        "Biology": 1572
       },
       "formats": {
-        "mcq": 3400,
-        "ar": 600,
-        "case": 48
+        "mcq": 4950,
+        "ar": 900,
+        "case": 198
       }
     }
   }
